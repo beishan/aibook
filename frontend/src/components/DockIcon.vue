@@ -48,7 +48,7 @@
         <path d="M17 31.5 32 19l15 13.1" fill="none" stroke="#fff" stroke-width="1.5" opacity=".42" />
       </g>
 
-      <g v-else-if="name === 'library'" :filter="`url(#${gradientPrefix}-shadow)`">
+      <g v-else-if="name === 'library' || name === 'libraries'" :filter="`url(#${gradientPrefix}-shadow)`">
         <path d="M9 52.5h46" stroke="#59351f" stroke-width="4" stroke-linecap="round" />
         <rect x="11" y="15" width="11" height="36" rx="2" fill="#a64c3f" stroke="#632b28" stroke-width="1.4" />
         <rect x="23" y="11" width="13" height="40" rx="2" :fill="`url(#${gradientPrefix}-green)`" stroke="#174d39" stroke-width="1.4" />
@@ -130,10 +130,10 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance } from 'vue'
-import { Collection, Connection, Delete, DeleteFilled, EditPen, Histogram, HomeFilled, Reading, Setting, Tools, Switch } from '@element-plus/icons-vue'
+import { Collection, Connection, Delete, DeleteFilled, EditPen, Histogram, HomeFilled, Reading, School, Setting, Tools, Switch } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 
-export type DockIconName = 'home' | 'library' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
+export type DockIconName = 'home' | 'library' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
 export type DockIconStyle = 'minimal' | 'skeuomorphic' | 'macos26' | 'custom'
 
 const props = defineProps<{
@@ -145,6 +145,7 @@ const props = defineProps<{
 const minimalIcons: Record<DockIconName, Component> = {
   home: HomeFilled,
   library: Collection,
+  libraries: School,
   rewrite: EditPen,
   shelf: Reading,
   repair: Tools,
@@ -212,6 +213,10 @@ const gradientPrefix = computed(() => `dock-${instanceId}-${props.name}`)
 
 .dock-glyph-macos--library {
   background: linear-gradient(145deg, #ff9a75, #ef4f48 56%, #ac1d43);
+}
+
+.dock-glyph-macos--libraries {
+  background: linear-gradient(145deg, #c697ff, #8354d1 56%, #4c2b91);
 }
 
 .dock-glyph-macos--shelf {

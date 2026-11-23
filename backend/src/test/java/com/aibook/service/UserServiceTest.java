@@ -1184,9 +1184,11 @@ class UserServiceTest {
         assertEquals(false, restored.get(0).getEnabled());
         assertEquals("recommendations", restored.get(9).getKey());
         assertEquals("libraries", restored.get(10).getKey());
+        assertEquals("libraries", restored.get(10).getIcon());
         var saved = service.updatePreferences("reader",
                 UserPreferencesDTO.builder().dockNavigationItems(legacy).build());
         assertEquals(11, saved.getDockNavigationItems().size());
+        assertEquals("libraries", saved.getDockNavigationItems().get(10).getIcon());
     }
 
 }

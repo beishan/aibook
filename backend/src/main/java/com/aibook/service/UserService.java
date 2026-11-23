@@ -67,7 +67,7 @@ public class UserService implements UserDetailsService {
             Set.of("minimal", "skeuomorphic", "macos26", "custom");
     private static final Set<String> DOCK_NAV_KEYS = Set.of("home", "library", "rewrite",
             "shelf", "repair", "conversion", "crawler", "statistics", "settings", "recommendations", "libraries");
-    private static final Set<String> DOCK_NAV_ICONS = Set.of("home", "library", "rewrite",
+    private static final Set<String> DOCK_NAV_ICONS = Set.of("home", "library", "libraries", "rewrite",
             "shelf", "repair", "conversion", "crawler", "statistics", "settings",
             "trashEmpty", "trashFull");
     private static final Set<String> REWRITE_SEARCH_SCOPES = Set.of("BOOK", "CHAPTER", "VOLUME");
@@ -529,7 +529,7 @@ public class UserService implements UserDetailsService {
                 if (items.stream().noneMatch(item -> item != null && key.equals(item.getKey()))) {
                     items.add(new DockNavigationItemDTO(key,
                             key.equals("libraries") ? "图书馆" : "推荐阅读",
-                            key.equals("libraries") ? "library" : "shelf", true, items.size()));
+                            key.equals("libraries") ? "libraries" : "shelf", true, items.size()));
                 }
             }
         }
@@ -597,7 +597,7 @@ public class UserService implements UserDetailsService {
                 new DockNavigationItemDTO("statistics", "阅读统计", "statistics", true, 7),
                 new DockNavigationItemDTO("settings", "设置", "settings", true, 8),
                 new DockNavigationItemDTO("recommendations", "推荐阅读", "shelf", true, 9),
-                new DockNavigationItemDTO("libraries", "图书馆", "library", true, 10));
+                new DockNavigationItemDTO("libraries", "图书馆", "libraries", true, 10));
     }
 
     private int normalizeLibraryPageSize(Integer value, int fallback) {

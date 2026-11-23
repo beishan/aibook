@@ -52,6 +52,22 @@ class DockIconServiceTest {
     }
 
     @Test
+    void storesPersonalLibraryIconIndependentlyFromBooksIcon() {
+        byte[] png = new byte[] {
+            (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
+        };
+        var file = new MockMultipartFile("file", "icon.png", "image/png", png);
+        service.upload(user, "library", file);
+
+        var status = service.upload(user, "libraries", file);
+
+        assertThat(status.icons()).containsExactlyInAnyOrder("library", "libraries");
+        assertThat(service.getIcon(user, "libraries").path()).hasBinaryContent(png);
+        assertThat(service.delete(user, "libraries").icons()).containsExactly("library");
+        assertThat(service.getIcon(user, "library").path()).hasBinaryContent(png);
+    }
+
+    @Test
     void replacesPreviousIconFormat() {
         byte[] png = new byte[] {
             (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A

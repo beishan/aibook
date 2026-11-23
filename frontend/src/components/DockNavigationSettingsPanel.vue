@@ -64,6 +64,7 @@ let draggingKey: DockNavigationItem['key'] | null = null
 const iconOptions: Array<{ value: DockNavigationIcon; label: string }> = [
   { value: 'home', label: '首页' },
   { value: 'library', label: '书库' },
+  { value: 'libraries', label: '图书馆' },
   { value: 'rewrite', label: '重写' },
   { value: 'shelf', label: '书架' },
   { value: 'repair', label: '修复' },

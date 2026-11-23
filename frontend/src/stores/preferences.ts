@@ -26,7 +26,7 @@ export const CRAWLER_POLLING_INTERVAL_OPTIONS = [1, 3, 5, 10, 30] as const
 export type CrawlerPollingIntervalSeconds = number
 export type DockIconStyle = 'minimal' | 'skeuomorphic' | 'macos26' | 'custom'
 export type DockNavigationKey = 'libraries' | 'recommendations' | 'home' | 'library' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings'
-export type DockNavigationIcon = 'home' | 'library' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
+export type DockNavigationIcon = 'home' | 'library' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
 export interface DockNavigationItem {
   key: DockNavigationKey
   title: string
@@ -46,7 +46,7 @@ export const DEFAULT_DOCK_NAVIGATION_ITEMS: DockNavigationItem[] = [
   { key: 'statistics', title: '阅读统计', icon: 'statistics', enabled: true, order: 7 },
   { key: 'settings', title: '设置', icon: 'settings', enabled: true, order: 8 },
   { key: 'recommendations', title: '推荐阅读', icon: 'shelf', enabled: true, order: 9 },
-  { key: 'libraries', title: '图书馆', icon: 'library', enabled: true, order: 10 },
+  { key: 'libraries', title: '图书馆', icon: 'libraries', enabled: true, order: 10 },
 ]
 export const LIBRARY_PAGE_SIZE_OPTIONS = [10, 30, 50, 100, 200] as const
 export type LibraryPageSize = (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number]
@@ -277,7 +277,7 @@ const isDockNavigationItems = (value: unknown): value is DockNavigationItem[] =>
         || !DEFAULT_DOCK_NAVIGATION_ITEMS.some(defaultItem => defaultItem.key === item.key)
         || keys.has(item.key)
         || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 30
-        || !['home', 'library', 'rewrite', 'shelf', 'repair', 'conversion', 'crawler', 'statistics', 'settings', 'trashEmpty', 'trashFull'].includes(item.icon)
+        || !['home', 'library', 'libraries', 'rewrite', 'shelf', 'repair', 'conversion', 'crawler', 'statistics', 'settings', 'trashEmpty', 'trashFull'].includes(item.icon)
         || typeof item.enabled !== 'boolean'
         || !Number.isInteger(item.order) || item.order < 0 || item.order >= value.length
         || orders.has(item.order)) return false
