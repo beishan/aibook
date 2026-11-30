@@ -9,6 +9,12 @@
     @close="emit('close')"
   >
     <p v-if="aiConfigured">根据当前书目生成建议，也可从已有分类和标签中给出推荐。勾选需要采纳的字段，再确认应用。</p>
+    <BookOrganizationModelPicker
+      v-if="aiConfigured"
+      v-model="modelId"
+      :disabled="loading || applying || applyingCount"
+      @availability="modelAvailable = $event"
+    />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="generated && !suggestions.length" role="status">没有可供采纳的修改建议。</p>
     <section v-for="suggestion in suggestions" :key="suggestion.field" class="suggestion">
@@ -84,7 +90,7 @@
     </section>
     <template #footer>
       <el-button :disabled="applying || applyingCount" @click="emit('close')">关闭</el-button>
-      <el-button v-if="aiConfigured" :loading="loading" :disabled="applying || applyingCount" @click="generate">
+      <el-button v-if="aiConfigured" :loading="loading" :disabled="applying || applyingCount || !modelAvailable" @click="generate">
         {{ generated ? '重新生成' : '生成建议' }}
       </el-button>
       <el-button
@@ -102,7 +108,8 @@
 
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
+import BookOrganizationModelPicker from '@/components/BookOrganizationModelPicker.vue'
 import api from '@/utils/api'
 import type { Book } from '@/stores/book'
 import { message } from '@/utils/message'
@@ -144,6 +151,8 @@ const directoryError = ref('')
 const applyingCount = ref(false)
 
 const suggestions = ref<Suggestion[]>([])
+const modelId = ref('')
+const modelAvailable = ref(false)
 const selected = ref<Field[]>([])
 const generated = ref(false)
 const loading = ref(false)
@@ -154,6 +163,12 @@ const endpoint = `/api/books/${props.bookId}/metadata-organization`
 const options = { headers: { 'X-Suppress-Error-Toast': 'true' }, signal: abort.signal }
 
 onUnmounted(() => abort.abort())
+
+watch(modelId, () => {
+  generated.value = false
+  suggestions.value = []
+  selected.value = []
+})
 
 function showError(cause: unknown, fallback: string) {
   if (!abort.signal.aborted) {
@@ -218,7 +233,8 @@ async function generate() {
   try {
     const { data } = await api.post<Suggestion[]>(`${endpoint}/preview`, null, {
       ...options,
-      timeout: 50000,
+      timeout: 55000,
+      params: { modelId: modelId.value || undefined },
     })
     suggestions.value = data
     generated.value = true

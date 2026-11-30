@@ -77,13 +77,12 @@ public class BookOrganizationBatchService {
     private record Lease(Long itemId, Long bookId, User user, String model, String token) {}
 
     @Transactional
-    public JobView create(List<Long> requested, User user) {
+    public JobView create(List<Long> requested, String model, User user) {
         if (requested == null || requested.isEmpty() || requested.size() > MAX_BATCH_SIZE
                 || requested.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "每批请选择 1 至 30 本书");
         }
-        String model = ai.defaultModel();
-        if (!ai.isConfigured() || model.isBlank()) {
+        if (!ai.hasEndpoint() || model == null || model.isBlank() || model.length() > 255) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "尚未配置元信息整理模型");
         }
         lockQueueOwner(user);

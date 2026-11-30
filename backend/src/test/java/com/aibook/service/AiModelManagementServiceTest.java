@@ -1,6 +1,7 @@
 package com.aibook.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -19,8 +20,39 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 class AiModelManagementServiceTest {
+    @Test
+    void explicitModelMustBeAnInstalledGenerationModelAndDoesNotChangeDefault() throws Exception {
+        var metadata = mock(BookMetadataAiService.class);
+        when(metadata.defaultModel()).thenReturn("deployment-default");
+        when(metadata.hasEndpoint()).thenReturn(true);
+        var client = mock(HttpClient.class);
+        String installed = "hf.co/hikeri/gemma-3-4b-it-abliterated-Q4_K_M-GGUF:Q4_K_M";
+        @SuppressWarnings("unchecked")
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"models\":[{\"name\":\"" + installed + "\"}]}");
+        when(client.send(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+                .thenReturn(response);
+        var service = new AiModelManagementService(new ObjectMapper(), metadata,
+                mock(SystemConfigRepository.class), mock(AiModelDownloadProxyService.class), "http://ollama:11434", client);
+
+        try {
+            assertThat(service.metadataModelOptions().options())
+                    .extracting(AiModelManagementService.MetadataModelOption::id).containsExactly("gemma");
+            assertThat(service.resolveMetadataModel("gemma")).isEqualTo(installed);
+            assertThat(service.resolveMetadataModel(null)).isEqualTo("deployment-default");
+            assertThatExceptionOfType(ResponseStatusException.class)
+                    .isThrownBy(() -> service.resolveMetadataModel("qwen"))
+                    .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        } finally {
+            service.close();
+        }
+    }
+
     @Test
     void cancellationClosesStreamAndKeepsTheCancelledState() throws Exception {
         var configs = mock(SystemConfigRepository.class);

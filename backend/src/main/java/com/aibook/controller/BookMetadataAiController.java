@@ -1,6 +1,7 @@
 package com.aibook.controller;
 
 import com.aibook.dto.BookDTO;
+import com.aibook.service.AiModelManagementService;
 import com.aibook.service.BookMetadataAiService;
 import com.aibook.service.BookService;
 import com.aibook.service.ChapterDirectoryPreviewService;
@@ -22,13 +23,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/books")
 public class BookMetadataAiController {
     private final BookMetadataAiService metadataAiService;
+    private final AiModelManagementService models;
     private final BookService bookService;
     private final ChapterDirectoryPreviewService directoryPreviews;
     private final UserService userService;
 
     @GetMapping("/metadata-organization/status")
     public Map<String, Boolean> status() {
-        return Map.of("configured", metadataAiService.isConfigured());
+        return Map.of("configured", metadataAiService.hasEndpoint());
+    }
+
+    @GetMapping("/metadata-organization/models")
+    public AiModelManagementService.MetadataModelOptions models() {
+        return models.metadataModelOptions();
     }
 
     @GetMapping("/{id}/metadata-organization/chapter-preview")
@@ -47,8 +54,10 @@ public class BookMetadataAiController {
     }
 
     @PostMapping("/{id}/metadata-organization/preview")
-    public List<BookMetadataAiService.Suggestion> preview(Authentication authentication, @PathVariable Long id) {
-        return metadataAiService.preview(id, userService.findByUsername(authentication.getName()));
+    public List<BookMetadataAiService.Suggestion> preview(Authentication authentication, @PathVariable Long id,
+            @RequestParam(required = false) String modelId) {
+        var user = userService.findByUsername(authentication.getName());
+        return metadataAiService.previewWithModel(id, user, models.resolveMetadataModel(modelId));
     }
 
     @PostMapping("/{id}/metadata-organization/apply")

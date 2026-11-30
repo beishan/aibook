@@ -50,7 +50,7 @@ class BookMetadataAiServiceTest {
         when(configs.findById(BookMetadataAiService.DEFAULT_MODEL_KEY)).thenReturn(
                 Optional.of(SystemConfig.builder().configValue("saved-model").build()));
         assertThat(service.defaultModel()).isEqualTo("saved-model");
-        assertThat(service.isConfigured()).isTrue();
+        assertThat(service.hasEndpoint()).isTrue();
     }
 
     @Test

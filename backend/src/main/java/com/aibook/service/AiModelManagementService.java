@@ -280,7 +280,37 @@ public class AiModelManagementService {
         }
     }
 
+    public record MetadataModelOption(String id, String name) {}
+
+    public record MetadataModelOptions(String defaultModel, boolean reachable, List<MetadataModelOption> options) {}
+
+    public MetadataModelOptions metadataModelOptions() {
+        Overview state = overview();
+        var options = CATALOG.stream().filter(Model::supportsMetadata)
+                .filter(model -> installedName(state, model).isPresent())
+                .map(model -> new MetadataModelOption(model.id(), model.name()))
+                .toList();
+        return new MetadataModelOptions(state.defaultMetadataModel(), state.reachable(), options);
+    }
+
+    public String resolveMetadataModel(String id) {
+        if (id == null || id.isBlank()) {
+            String model = metadataAi.defaultModel();
+            if (!metadataAi.hasEndpoint() || model.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "请先选择或配置元信息整理模型");
+            }
+            return model;
+        }
+        return requireInstalledMetadataModel(id);
+    }
+
     public String activateMetadataModel(String id) {
+        String installedName = requireInstalledMetadataModel(id);
+        metadataAi.testAndSetDefault(installedName);
+        return installedName;
+    }
+
+    private String requireInstalledMetadataModel(String id) {
         Model model = catalogModel(id);
         if (!model.supportsMetadata()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该模型不支持元信息整理");
@@ -289,12 +319,12 @@ public class AiModelManagementService {
         if (!state.reachable()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接 Ollama");
         }
-        String installedName = state.installed().stream()
-                .filter(name -> name.equalsIgnoreCase(model.ollamaName()))
-                .findFirst()
+        return installedName(state, model)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "请先下载该模型"));
-        metadataAi.testAndSetDefault(installedName);
-        return installedName;
+    }
+
+    private static java.util.Optional<String> installedName(Overview state, Model model) {
+        return state.installed().stream().filter(name -> name.equalsIgnoreCase(model.ollamaName())).findFirst();
     }
 
     private static Model catalogModel(String id) {

@@ -123,14 +123,13 @@ class BookOrganizationBatchServiceTest {
 
     @Test
     void refusesToCreateABatchWhenAnyBookIsNotOwned() {
-        when(ai.defaultModel()).thenReturn("test-model");
-        when(ai.isConfigured()).thenReturn(true);
+        when(ai.hasEndpoint()).thenReturn(true);
         when(jobs.lockQueueOwner(1L)).thenReturn(Optional.of(user));
         when(books.findByIdInAndUser(List.of(3L, 4L), user))
                 .thenReturn(List.of(Book.builder().id(3L).build()));
 
         assertThatExceptionOfType(ResponseStatusException.class)
-                .isThrownBy(() -> service.create(List.of(3L, 4L), user))
+                .isThrownBy(() -> service.create(List.of(3L, 4L), "test-model", user))
                 .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
         verifyNoInteractions(bookService);
     }

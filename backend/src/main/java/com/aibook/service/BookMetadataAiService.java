@@ -95,8 +95,8 @@ public class BookMetadataAiService {
         }
     }
 
-    public boolean isConfigured() {
-        return client != null && !defaultModel().isBlank();
+    public boolean hasEndpoint() {
+        return client != null;
     }
 
     public String defaultModel() {
@@ -123,11 +123,7 @@ public class BookMetadataAiService {
         }
     }
 
-    public List<Suggestion> preview(Long id, User user) {
-        return previewWithModel(id, user, defaultModel());
-    }
-
-    List<Suggestion> previewWithModel(Long id, User user, String model) {
+    public List<Suggestion> previewWithModel(Long id, User user, String model) {
         Context context = taxonomy.context(id, user);
         MetadataIntroduction introduction = missing(BookMetadataTaxonomyService.descriptionForModel(
                 context.book(), context.crawlerEvidence())) ? parsing.previewIntroduction(context.book()) : null;

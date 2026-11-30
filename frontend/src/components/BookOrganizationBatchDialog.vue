@@ -10,12 +10,18 @@
   >
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!configured && bookIds.length">请先在系统设置中配置元信息整理模型。</p>
-    <div v-else-if="bookIds.length" class="batch-row">
+    <BookOrganizationModelPicker
+      v-if="configured && bookIds.length"
+      v-model="modelId"
+      :disabled="!!action"
+      @availability="modelAvailable = $event"
+    />
+    <div v-if="configured && bookIds.length" class="batch-row">
       <span>已选择 {{ bookIds.length }} 本，每批最多 30 本。</span>
       <el-button
         type="primary"
         :loading="action === 'create'"
-        :disabled="!!action || bookIds.length > 30"
+        :disabled="!!action || bookIds.length > 30 || !modelAvailable"
         @click="createBatch"
       >
         生成本批建议
@@ -40,6 +46,7 @@
       <el-button :loading="refreshing" :disabled="!!action" @click="reload">刷新</el-button>
     </div>
     <template v-if="batch">
+      <p class="batch-model">批次模型：{{ batch.job.model }}</p>
       <div class="batch-row">
         <span role="status">已处理 {{ processedCount }} / {{ batch.items.length }} 本</span>
         <el-button
@@ -197,6 +204,7 @@
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
 import { ElMessageBox } from 'element-plus'
+import BookOrganizationModelPicker from '@/components/BookOrganizationModelPicker.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useBookNameDisplay } from '@/composables/useBookNameDisplay'
 import api from '@/utils/api'
@@ -278,6 +286,8 @@ const root = '/api/books/metadata-organization/batches'
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
 const jobs = ref<JobSummary[]>([])
+const modelId = ref('')
+const modelAvailable = ref(false)
 const batch = ref<Batch>()
 const activeItemId = ref<number>()
 const selectedFields = ref<string[]>([])
@@ -387,7 +397,10 @@ async function createBatch() {
   action.value = 'create'
   error.value = ''
   try {
-    const { data } = await api.post<Batch>(root, { bookIds: props.bookIds }, options)
+    const { data } = await api.post<Batch>(root, {
+      bookIds: props.bookIds,
+      modelId: modelId.value || undefined,
+    }, options)
     jobs.value = [data.job, ...jobs.value].slice(0, 20)
     showBatch(data)
   } catch (cause) {
@@ -528,6 +541,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.batch-model {
+  overflow-wrap: anywhere;
+}
+
 .batch-row {
   display: flex;
   align-items: center;

@@ -1,5 +1,6 @@
 package com.aibook.controller;
 
+import com.aibook.service.AiModelManagementService;
 import com.aibook.service.BookOrganizationBatchService;
 import com.aibook.service.UserService;
 import java.util.List;
@@ -19,9 +20,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class BookOrganizationBatchController {
     private final BookOrganizationBatchService batches;
+    private final AiModelManagementService models;
     private final UserService users;
 
-    public record CreateRequest(List<Long> bookIds) {}
+    public record CreateRequest(List<Long> bookIds, String modelId) {}
 
     public record ApplyRequest(String suggestionRevision, List<String> fields) {}
 
@@ -37,7 +39,8 @@ public class BookOrganizationBatchController {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public BookOrganizationBatchService.JobView create(Authentication authentication, @RequestBody CreateRequest request) {
-        return batches.create(request.bookIds(), users.findByUsername(authentication.getName()));
+        var user = users.findByUsername(authentication.getName());
+        return batches.create(request.bookIds(), models.resolveMetadataModel(request.modelId()), user);
     }
 
     @GetMapping("/{jobId}")
