@@ -62,6 +62,7 @@ public class AiModelManagementService {
     private final BookMetadataAiService metadataAi;
     private final SystemConfigRepository configs;
     private final String baseUrl;
+    private final AiModelDownloadProxyService proxySettings;
     private final HttpClient client;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private volatile DownloadJournal journal = new DownloadJournal(null, List.of());
@@ -77,8 +78,9 @@ public class AiModelManagementService {
             ObjectMapper mapper,
             BookMetadataAiService metadataAi,
             SystemConfigRepository configs,
+            AiModelDownloadProxyService proxySettings,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl) {
-        this(mapper, metadataAi, configs, baseUrl,
+        this(mapper, metadataAi, configs, proxySettings, baseUrl,
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
     }
 
@@ -86,12 +88,14 @@ public class AiModelManagementService {
             ObjectMapper mapper,
             BookMetadataAiService metadataAi,
             SystemConfigRepository configs,
+            AiModelDownloadProxyService proxySettings,
             String baseUrl,
             HttpClient client) {
         this.client = client;
         this.mapper = mapper;
         this.metadataAi = metadataAi;
         this.configs = configs;
+        this.proxySettings = proxySettings;
         this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
     }
 
@@ -197,13 +201,20 @@ public class AiModelManagementService {
             }
             throw new ResponseStatusException(HttpStatus.CONFLICT, "已有模型正在下载");
         }
+        HttpClient proxy = proxySettings.selectedClient();
         var queued = new Download(id, "running", "等待下载", 0, 0, Instant.now(), null);
         var snapshot = new DownloadJournal(queued, history(journal));
         saveDownload(snapshot);
         journal = snapshot;
         var run = new ActiveDownload();
         active = run;
-        run.future = downloads.submit(() -> pull(model, run));
+        run.future = downloads.submit(() -> {
+            if (proxy == null) {
+                pull(model, run);
+            } else {
+                pullThroughProxy(model, run, proxy);
+            }
+        });
         return queued;
     }
 
@@ -290,6 +301,68 @@ public class AiModelManagementService {
         return CATALOG.stream().filter(candidate -> candidate.id().equals(id))
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到预置模型"));
+    }
+
+    private static AiModelArtifactDownload.Artifact artifact(String id) {
+        return switch (id) {
+            case "qwen" -> new AiModelArtifactDownload.Artifact(
+                    "mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF",
+                    "Huihui-Qwen3-4B-Instruct-2507-abliterated.Q4_K_M.gguf");
+            case "gemma" -> new AiModelArtifactDownload.Artifact(
+                    "hikeri/gemma-3-4b-it-abliterated-Q4_K_M-GGUF",
+                    "gemma-3-4b-it-abliterated-q4_k_m.gguf");
+            case "embedding" -> new AiModelArtifactDownload.Artifact(
+                    "Qwen/Qwen3-Embedding-0.6B-GGUF", "Qwen3-Embedding-0.6B-Q8_0.gguf");
+            default -> throw new IllegalArgumentException("Unknown model");
+        };
+    }
+
+    public void testDownloadProxy(String id) {
+        Model model = catalogModel(id);
+        HttpClient proxy = proxySettings.selectedClient();
+        if (proxy == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先选择并保存系统代理");
+        }
+        try (proxy) {
+            AiModelArtifactDownload.probe(proxy, artifact(model.id()).uri());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "代理测试中断");
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "所选代理无法访问模型文件源");
+        }
+    }
+
+    private void pullThroughProxy(Model model, ActiveDownload run, HttpClient proxy) {
+        try (proxy) {
+            AiModelArtifactDownload.run(proxy, client, baseUrl, model.ollamaName(), artifact(model.id()), mapper,
+                    new AiModelArtifactDownload.Transfer() {
+                        private long lastCheckpoint = System.nanoTime();
+
+                        @Override
+                        public boolean attach(InputStream stream) {
+                            return attachStream(run, stream);
+                        }
+
+                        @Override
+                        public void progress(String stage, long completed, long total) throws InterruptedException {
+                            long now = System.nanoTime();
+                            boolean checkpoint = now - lastCheckpoint >= PROGRESS_INTERVAL_NANOS;
+                            if (!publishProgress(run, stage, completed, total, checkpoint)) {
+                                throw new InterruptedException("Download cancelled");
+                            }
+                            if (checkpoint) {
+                                lastCheckpoint = now;
+                            }
+                        }
+                    });
+            finish(run, "completed", "下载并导入完成");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            finish(run, "failed", "代理下载已中断");
+        } catch (Exception ex) {
+            finish(run, "failed", "代理下载或模型导入失败，请检查代理、磁盘空间及 Ollama");
+        }
     }
 
     private void pull(Model model, ActiveDownload run) {

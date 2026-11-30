@@ -52,7 +52,7 @@ class AiModelManagementServiceTest {
         when(client.send(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
                 .thenReturn(response);
         var service = new AiModelManagementService(new ObjectMapper().findAndRegisterModules(), metadata, configs,
-                "http://ollama:11434", client);
+                mock(AiModelDownloadProxyService.class), "http://ollama:11434", client);
 
         try {
             service.start("qwen");
@@ -78,7 +78,7 @@ class AiModelManagementServiceTest {
                 """;
         when(config.findById(key)).thenReturn(Optional.of(SystemConfig.builder()
                 .configKey(key).configValue(legacy).build()));
-        var service = new AiModelManagementService(mapper, mock(BookMetadataAiService.class), config, "");
+        var service = new AiModelManagementService(mapper, mock(BookMetadataAiService.class), config, mock(AiModelDownloadProxyService.class), "", mock(HttpClient.class));
 
         try {
             service.restoreDownload();

@@ -7,7 +7,22 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="overview && !overview.configured">请先配置 Ollama 服务地址。</p>
     <p v-else-if="overview && !overview.reachable">当前无法连接 Ollama。</p>
-    <p>下载由 Ollama 发起。需要下载代理时，在 Ollama 服务上配置 HTTPS_PROXY 并重启服务。</p>
+    <div v-if="proxySettings" class="proxy-controls">
+      <label for="model-download-proxy">下载代理</label>
+      <select id="model-download-proxy" v-model="proxyDraft" :disabled="proxySaving || !!testingProxy">
+        <option :value="null">使用 Ollama 的下载配置</option>
+        <option v-if="savedProxyUnavailable" :value="proxySettings.proxyId" disabled>
+          已配置的代理不可用
+        </option>
+        <option v-for="option in proxySettings.options" :key="option.id" :value="option.id">
+          {{ option.name }}
+        </option>
+      </select>
+      <el-button :loading="proxySaving" :disabled="!!testingProxy || proxyDraft === proxySettings.proxyId" @click="saveProxy">
+        保存
+      </el-button>
+    </div>
+    <p v-else>无法读取下载代理设置。</p>
     <p v-if="overview?.defaultMetadataModel">
       当前整理模型：<code>{{ overview.defaultMetadataModel }}</code>
     </p>
@@ -36,6 +51,14 @@
           测试并设为默认
         </el-button>
         <el-tag v-else-if="isDefault(model.ollamaName)">默认整理模型</el-tag>
+        <el-button
+          v-if="proxySettings?.proxyId != null"
+          :disabled="proxySaving || !!testingProxy || savedProxyUnavailable || proxyDraft !== proxySettings.proxyId"
+          :loading="testingProxy === model.id"
+          @click="testProxy(model.id)"
+        >
+          测试下载源
+        </el-button>
         <el-button
           v-if="overview.download?.modelId === model.id && overview.download.state === 'running'"
           :loading="cancelling === model.id"
@@ -67,7 +90,7 @@
 
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import api from '@/utils/api'
 
 interface Download {
@@ -89,6 +112,20 @@ interface Overview {
   downloadHistory: Download[]
 }
 
+interface ProxySettings {
+  proxyId: number | null
+  options: { id: number; name: string }[]
+}
+
+const proxySettings = ref<ProxySettings>()
+const proxyDraft = ref<number | null>(null)
+const proxySaving = ref(false)
+const testingProxy = ref('')
+const savedProxyUnavailable = computed(() => {
+  const settings = proxySettings.value
+  return !!settings && settings.proxyId !== null && !settings.options.some(option => option.id === settings.proxyId)
+})
+
 const overview = ref<Overview>()
 const loading = ref(false)
 const error = ref('')
@@ -99,6 +136,50 @@ const cancelling = ref('')
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
+
+async function loadProxy() {
+  try {
+    const { data } = await api.get<ProxySettings>('/api/ai-models/download-proxy', options)
+    proxySettings.value = data
+    proxyDraft.value = data.proxyId
+  } catch {
+    proxySettings.value = undefined
+  }
+}
+
+async function saveProxy() {
+  proxySaving.value = true
+  error.value = ''
+  success.value = ''
+  try {
+    const { data } = await api.put<ProxySettings>('/api/ai-models/download-proxy', { proxyId: proxyDraft.value }, options)
+    proxySettings.value = data
+    proxyDraft.value = data.proxyId
+    success.value = '已保存模型下载代理。'
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      error.value = (isAxiosError(cause) && cause.response?.data?.message) || '无法保存下载代理。'
+    }
+  } finally {
+    proxySaving.value = false
+  }
+}
+
+async function testProxy(id: string) {
+  testingProxy.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    await api.post(`/api/ai-models/${id}/download-proxy/test`, null, { ...options, timeout: 40000 })
+    success.value = '所选代理可以访问该模型的下载源。'
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      error.value = (isAxiosError(cause) && cause.response?.data?.message) || '下载代理测试失败。'
+    }
+  } finally {
+    testingProxy.value = ''
+  }
+}
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -147,7 +228,6 @@ async function refresh() {
     const { data } = await api.get<Overview>('/api/ai-models', options)
     if (cancelling.value) return
     overview.value = data
-    error.value = ''
   } catch {
     if (!abort.signal.aborted) error.value = '无法读取 AI 模型状态。'
   } finally {
@@ -191,6 +271,7 @@ async function start(id: string) {
 
 onMounted(() => {
   void refresh()
+  void loadProxy()
   refreshTimer = setInterval(() => {
     if (overview.value?.download?.state === 'running') void refresh()
   }, 2000)
@@ -209,12 +290,21 @@ onUnmounted(() => {
 }
 
 .model-management header,
+.proxy-controls,
 .models li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.proxy-controls {
+  justify-content: flex-start;
+}
+
+.proxy-controls select {
+  max-width: 100%;
 }
 
 .model-management h2,
