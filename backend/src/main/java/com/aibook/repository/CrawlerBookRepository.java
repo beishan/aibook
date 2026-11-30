@@ -94,6 +94,8 @@ public interface CrawlerBookRepository extends JpaRepository<CrawlerBook, Long> 
     int backfillLibrarySourceSiteNames();
 
     Optional<CrawlerBook> findByIdAndSiteUser(Long id, User user);
+
+    List<CrawlerBook> findTop2ByLibraryBookAndSiteUserOrderByIdAsc(Book libraryBook, User user);
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from CrawlerBook b where b.id = :id and b.site.user = :user")
     Optional<CrawlerBook> findForLibraryImport(@Param("id") Long id, @Param("user") User user);

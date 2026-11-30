@@ -4,6 +4,7 @@ import com.aibook.dto.crawler.CrawlerDtos.ExportView;
 import com.aibook.model.entity.*;
 import com.aibook.repository.*;
 import com.aibook.service.OperationLogService;
+import com.aibook.util.BookMetadataSources;
 import com.aibook.util.CrawlerCategoryPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -319,10 +320,15 @@ public class CrawlerExportService {
 
     private int syncImportedBook(User user, Long bookId, Collection<String> selectedFormats) {
         CrawlerBook crawlerBook = managementService.ownedBook(user, bookId);
-        Book libraryBook = crawlerBook.getLibraryBook();
-        if (libraryBook == null) return 0;
-        libraryBook.setTitle(crawlerBook.getBookName()); libraryBook.setAuthor(crawlerBook.getAuthor());
-        libraryBook.setDescription(crawlerBook.getDescription()); libraryBook.setCoverUrl(crawlerBook.getCoverUrl());
+        Book linkedBook = crawlerBook.getLibraryBook();
+        if (linkedBook == null) {
+            return 0;
+        }
+        Book libraryBook = bookRepository.findOwnedBookForUpdate(linkedBook.getId(), user).orElse(null);
+        if (libraryBook == null) {
+            return 0;
+        }
+        refreshLibraryText(libraryBook, crawlerBook);
         libraryBook.setIsFavorite(Boolean.TRUE.equals(crawlerBook.getFavorite()));
         applyLibraryMetadata(libraryBook, crawlerBook, user);
         bookRepository.save(libraryBook);
@@ -475,8 +481,7 @@ public class CrawlerExportService {
                     .sourceId(crawlerBook.getId().toString()).sourceSite(crawlerBook.getSite().getSiteCode())
                     .sourceUrl(crawlerBook.getBookUrl()).build());
             if (primary) {
-                libraryBook.setTitle(crawlerBook.getBookName()); libraryBook.setAuthor(crawlerBook.getAuthor());
-                libraryBook.setDescription(crawlerBook.getDescription()); libraryBook.setCoverUrl(crawlerBook.getCoverUrl());
+                refreshLibraryText(libraryBook, crawlerBook);
                 applyLibraryMetadata(libraryBook, crawlerBook, crawlerBook.getSite().getUser());
                 libraryBook.setFilePath(target.toString()); libraryBook.setFileSize(Files.size(target));
                 libraryBook.setFileHash(export.getFileHash()); libraryBook.setChapterCount(version.getChapterCount());
@@ -500,8 +505,45 @@ public class CrawlerExportService {
                         .readingTimeSeconds(progress.getReadingTimeSeconds()).lastReadAt(progress.getLastReadAt()).build()));
     }
 
+    private static void refreshLibraryText(Book libraryBook, CrawlerBook crawlerBook) {
+        Map<String, String> sources = BookMetadataSources.read(libraryBook);
+        if (!"manual".equals(sources.get("title"))) {
+            libraryBook.setTitle(crawlerBook.getBookName());
+        }
+        if (!"manual".equals(sources.get("author"))) {
+            libraryBook.setAuthor(crawlerBook.getAuthor());
+        }
+        if (!"manual".equals(sources.get("description"))) {
+            libraryBook.setDescription(crawlerBook.getDescription());
+        }
+        libraryBook.setCoverUrl(crawlerBook.getCoverUrl());
+    }
+
     private void applyLibraryMetadata(Book libraryBook, CrawlerBook crawlerBook, User user) {
         libraryBook.setSourceBookStatus(trimToNull(crawlerBook.getBookStatus()));
+        Map<String, String> sources = BookMetadataSources.read(libraryBook);
+        if (!"manual".equals(sources.get("category"))) {
+            refreshLibraryCategory(libraryBook, crawlerBook, user);
+        }
+        if ("manual".equals(sources.get("tags"))) {
+            return;
+        }
+        LinkedHashSet<Tag> tags = new LinkedHashSet<>(libraryBook.getTags() == null
+                ? Set.of() : libraryBook.getTags());
+        for (String name : metadataTags(crawlerBook.getTags())) {
+            Tag tag = tagRepository.findByNameIgnoreCaseAndUser(name, user);
+            if (tag == null) {
+                tag = tagRepository.save(Tag.builder()
+                        .name(name).color("#64748B").pending(true)
+                        .sourceType(Tag.SourceType.SCRAPER).sourceDetail("网站爬虫")
+                        .user(user).build());
+            }
+            if (!tag.isPending()) tags.add(tag);
+        }
+        libraryBook.setTags(tags);
+    }
+
+    private void refreshLibraryCategory(Book libraryBook, CrawlerBook crawlerBook, User user) {
         if (CrawlerCategoryPolicy.isInvalidCategory(
                 crawlerBook.getBookName(), crawlerBook.getAuthor(), crawlerBook.getCategory())
                 && libraryBook.getCategory() != null
@@ -517,19 +559,6 @@ public class CrawlerExportService {
                             .sortOrder(0).builtIn(false).enabled(true).user(user).build()));
             libraryBook.setCategory(category);
         }
-        LinkedHashSet<Tag> tags = new LinkedHashSet<>(libraryBook.getTags() == null
-                ? Set.of() : libraryBook.getTags());
-        for (String name : metadataTags(crawlerBook.getTags())) {
-            Tag tag = tagRepository.findByNameIgnoreCaseAndUser(name, user);
-            if (tag == null) {
-                tag = tagRepository.save(Tag.builder()
-                        .name(name).color("#64748B").pending(true)
-                        .sourceType(Tag.SourceType.SCRAPER).sourceDetail("网站爬虫")
-                        .user(user).build());
-            }
-            if (!tag.isPending()) tags.add(tag);
-        }
-        libraryBook.setTags(tags);
     }
 
     private List<String> metadataTags(String value) {

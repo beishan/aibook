@@ -5,6 +5,7 @@ import com.aibook.model.entity.User;
 import com.aibook.model.entity.SystemConfig;
 import com.aibook.repository.SystemConfigRepository;
 import com.aibook.service.BookMetadataTaxonomyService.Context;
+import com.aibook.service.BookMetadataTaxonomyService.CrawlerEvidence;
 import com.aibook.service.BookMetadataTaxonomyService.Option;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,6 +49,7 @@ public class BookMetadataAiService {
             title 只清理明显的站点后缀或广告，保留副标题、系列名和卷号。
             author 只能从已有作者字段或书名中的明确署名提取，不要猜测作者。
             description 只整理现有简介中的排版或推广内容，不要补写情节。
+            linkedSourceDescription 是供分类和标签参考的关联采集简介，description 为空时不要代写。
             categoryId 只能选择 categoryOptions 中适合本书的 id，保持现有分类时返回 null。
             tagIds 只能选择 tagOptions 中适合新增的 id，最多 8 个。保留已有标签。
             每个字段返回建议值。无需修改或证据不足时返回 null。
@@ -133,6 +135,8 @@ public class BookMetadataAiService {
                     "title", Objects.toString(book.getTitle(), ""),
                     "author", Objects.toString(book.getAuthor(), ""),
                     "description", excerpt(book.getDescription()),
+                    "linkedSourceDescription", book.getDescription() == null || book.getDescription().isBlank()
+                            ? excerpt(BookMetadataTaxonomyService.descriptionForModel(book, context.crawlerEvidence())) : "",
                     "currentCategory", context.currentCategory() == null ? "" : context.currentCategory().name(),
                     "categoryOptions", context.categoryOptions(),
                     "tagOptions", context.tagOptions()));
@@ -175,24 +179,51 @@ public class BookMetadataAiService {
         var suggestions = new ArrayList<Suggestion>();
         addSuggestion(suggestions, "title", book.getTitle(), result, book.getTitle());
         String authorEvidence = Objects.toString(book.getAuthor(), "") + "\n" + book.getTitle();
-        addSuggestion(suggestions, "author", book.getAuthor(), result, authorEvidence);
+        if (!addMissingFromSource(suggestions, "author", book.getAuthor(), context.crawlerEvidence())) {
+            addSuggestion(suggestions, "author", book.getAuthor(), result, authorEvidence);
+        }
         // A truncated description is insufficient evidence for replacing the whole field.
-        if (book.getDescription() != null && book.getDescription().length() <= 2400) {
+        if (!addMissingFromSource(suggestions, "description", book.getDescription(), context.crawlerEvidence())
+                && book.getDescription() != null && book.getDescription().length() <= 2400) {
             addSuggestion(suggestions, "description", book.getDescription(), result, book.getDescription());
         }
         addTaxonomySuggestions(context, result, suggestions);
         return List.copyOf(suggestions);
     }
 
+    private static boolean addMissingFromSource(List<Suggestion> suggestions, String field,
+                                                String original, CrawlerEvidence source) {
+        if (source == null || (original != null && !original.isBlank())) {
+            return false;
+        }
+        String value = "author".equals(field) ? source.author() : source.description();
+        if (!validValue(field, value)) {
+            return false;
+        }
+        suggestions.add(new Suggestion(field, original, value, describeCrawlerEvidence(source, value)));
+        return true;
+    }
+
+    private static String describeCrawlerEvidence(CrawlerEvidence source, String value) {
+        String site = source.siteName() == null || source.siteName().isBlank() ? "关联采集书籍" : source.siteName();
+        return "采集来源：" + site + (source.title() == null ? "" : " · " + source.title()) + "\n" + value;
+    }
+
     private static void addTaxonomySuggestions(Context context, JsonNode result, List<Suggestion> suggestions) {
-        String evidence = (context.book().getTitle() + "\n" + excerpt(context.book().getDescription())).strip();
+        String description = BookMetadataTaxonomyService.descriptionForModel(context.book(), context.crawlerEvidence());
+        String evidence = (context.book().getTitle() + "\n" + excerpt(description)).strip();
+        if (context.crawlerEvidence() != null && description != null
+                && !Objects.equals(description, context.book().getDescription())) {
+            evidence = describeCrawlerEvidence(context.crawlerEvidence(), excerpt(description));
+        }
+        String taxonomyEvidence = evidence;
         var category = result.path("categoryId");
         if (category.isIntegralNumber() && category.canConvertToLong()) {
             Option original = context.currentCategory();
             context.categoryOptions().stream()
                     .filter(option -> option.id() == category.asLong() && (original == null || option.id() != original.id()))
                     .findFirst().ifPresent(option -> suggestions.add(new Suggestion("category",
-                            original == null ? null : Long.toString(original.id()), Long.toString(option.id()), evidence,
+                            original == null ? null : Long.toString(original.id()), Long.toString(option.id()), taxonomyEvidence,
                             original == null ? null : original.name(), option.name())));
         }
 

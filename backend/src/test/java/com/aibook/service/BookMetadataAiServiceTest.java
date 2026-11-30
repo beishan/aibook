@@ -2,6 +2,8 @@ package com.aibook.service;
 
 import com.aibook.model.entity.Book;
 import com.aibook.model.entity.Category;
+import com.aibook.model.entity.CrawlerBook;
+import com.aibook.model.entity.CrawlerSite;
 import com.aibook.model.entity.Tag;
 import com.aibook.model.entity.User;
 import com.aibook.model.entity.SystemConfig;
@@ -9,6 +11,9 @@ import com.aibook.repository.BookHighlightRepository;
 import com.aibook.repository.BookListRepository;
 import com.aibook.repository.BookRepository;
 import com.aibook.repository.BookmarkRepository;
+import com.aibook.repository.CategoryRepository;
+import com.aibook.repository.CrawlerBookRepository;
+import com.aibook.repository.TagRepository;
 import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.SystemConfigRepository;
 import com.aibook.service.BookMetadataTaxonomyService.Context;
@@ -87,6 +92,31 @@ class BookMetadataAiServiceTest {
         assertThatExceptionOfType(ResponseStatusException.class)
                 .isThrownBy(() -> BookMetadataAiService.suggestions(new Context(book, null, List.of(), List.of(), List.of()), result))
                 .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
+    }
+
+    @Test
+    void fillsMissingFieldsFromOneOwnedLinkedCrawlerBook() throws Exception {
+        var user = User.builder().id(11L).build();
+        var book = Book.builder().id(5L).title("星际旅行").sourceType(Book.SourceType.CRAWLER).build();
+        var repository = mock(CrawlerBookRepository.class);
+        var books = mock(BookService.class);
+        when(books.getBookEntity(5L, user)).thenReturn(book);
+        var source = CrawlerBook.builder().bookName("星际旅行").author("真实作者")
+                .description("<p>原始介绍</p><script>ignored</script>")
+                .site(CrawlerSite.builder().siteName("测试采集站").build()).build();
+        when(repository.findTop2ByLibraryBookAndSiteUserOrderByIdAsc(book, user)).thenReturn(List.of(source));
+        var taxonomy = new BookMetadataTaxonomyService(
+                books, mock(CategoryRepository.class), mock(TagRepository.class), repository);
+        var result = mapper.readTree("""
+                {"title":null,"author":"猜测的作者","description":"编造简介","categoryId":null,"tagIds":null}
+                """);
+
+        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result)).containsExactly(
+                new BookMetadataAiService.Suggestion("author", null, "真实作者", "采集来源：测试采集站 · 星际旅行\n真实作者"),
+                new BookMetadataAiService.Suggestion("description", null, "原始介绍", "采集来源：测试采集站 · 星际旅行\n原始介绍"));
+
+        when(repository.findTop2ByLibraryBookAndSiteUserOrderByIdAsc(book, user)).thenReturn(List.of(source, source));
+        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result)).isEmpty();
     }
 
     @Test

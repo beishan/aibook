@@ -221,6 +221,7 @@ class CrawlerExportServiceTest {
         User user = User.builder().id(1L).username("owner").build();
         Book libraryBook = Book.builder().id(20L).user(user).title("旧书名").author("旧作者")
                 .format("epub").filePath("old.epub").fileHash("old-hash").chapterCount(1).build();
+        com.aibook.util.BookMetadataSources.mark(libraryBook, List.of("title", "author"), "manual");
         CrawlerBook crawlerBook = book(user);
         crawlerBook.setExternalBookId("book-3");
         crawlerBook.setFavorite(true);
@@ -247,6 +248,7 @@ class CrawlerExportServiceTest {
         AtomicReference<CrawlerBookExport> savedExport = new AtomicReference<>();
         AtomicReference<BookVersion> newVersion = new AtomicReference<>();
         when(management.ownedBook(user, 3L)).thenReturn(crawlerBook);
+        when(books.findOwnedBookForUpdate(20L, user)).thenReturn(Optional.of(libraryBook));
         when(chapters.findByCrawlerBookOrderByChapterIndexAsc(crawlerBook)).thenReturn(List.of(chapter));
         when(exports.findByCrawlerBookAndFormat(crawlerBook, "EPUB"))
                 .thenAnswer(invocation -> Optional.ofNullable(savedExport.get()));
@@ -278,6 +280,8 @@ class CrawlerExportServiceTest {
         assertThat(newVersion.get().getPrimaryVersion()).isTrue();
         assertThat(libraryBook.getFilePath()).isEqualTo(newVersion.get().getFilePath());
         assertThat(libraryBook.getChapterCount()).isEqualTo(1);
+        assertThat(libraryBook.getTitle()).isEqualTo("旧书名");
+        assertThat(libraryBook.getAuthor()).isEqualTo("旧作者");
         assertThat(libraryBook.getIsFavorite()).isTrue();
         assertThat(selectedList.getBooks()).containsExactly(libraryBook);
         verify(bookLists).save(selectedList);
