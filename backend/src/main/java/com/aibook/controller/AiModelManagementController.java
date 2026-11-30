@@ -1,6 +1,7 @@
 package com.aibook.controller;
 
 import com.aibook.service.AiModelManagementService;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,6 +22,11 @@ public class AiModelManagementController {
     @GetMapping
     public AiModelManagementService.Overview overview() {
         return models.overview();
+    }
+
+    @PostMapping("/{id}/activate")
+    public Map<String, String> activate(@PathVariable String id) {
+        return Map.of("defaultMetadataModel", models.activateMetadataModel(id));
     }
 
     @PostMapping("/{id}/download")

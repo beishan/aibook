@@ -22,19 +22,20 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AiModelManagementService {
-    public record Model(String id, String name, String purpose, String ollamaName) {}
+    public record Model(String id, String name, String purpose, String ollamaName, boolean supportsMetadata) {}
 
     public record Download(String modelId, String state, String message, long completed, long total) {}
 
     private static final List<Model> CATALOG = List.of(
             new Model("qwen", "Huihui Qwen3 4B Abliterated", "元信息整理",
-                    "hf.co/mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF:Q4_K_M"),
+                    "hf.co/mradermacher/Huihui-Qwen3-4B-Instruct-2507-abliterated-GGUF:Q4_K_M", true),
             new Model("gemma", "Huihui Gemma 3 4B IT Abliterated", "元信息整理",
-                    "hf.co/hikeri/gemma-3-4b-it-abliterated-Q4_K_M-GGUF:Q4_K_M"),
+                    "hf.co/hikeri/gemma-3-4b-it-abliterated-Q4_K_M-GGUF:Q4_K_M", true),
             new Model("embedding", "Qwen3 Embedding 0.6B", "语义搜索",
-                    "qwen3-embedding:0.6b"));
+                    "qwen3-embedding:0.6b", false));
 
     private final ObjectMapper mapper;
+    private final BookMetadataAiService metadataAi;
     private final String baseUrl;
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -44,17 +45,20 @@ public class AiModelManagementService {
 
     public AiModelManagementService(
             ObjectMapper mapper,
+            BookMetadataAiService metadataAi,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl) {
         this.mapper = mapper;
+        this.metadataAi = metadataAi;
         this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
     }
 
     public record Overview(boolean configured, boolean reachable, List<Model> catalog,
-                           List<String> installed, Download download) {}
+                           List<String> installed, Download download, String defaultMetadataModel) {}
 
     public Overview overview() {
+        String defaultModel = metadataAi.defaultModel();
         if (baseUrl.isBlank()) {
-            return new Overview(false, false, CATALOG, List.of(), current);
+            return new Overview(false, false, CATALOG, List.of(), current, defaultModel);
         }
         try {
             var request = HttpRequest.newBuilder(uri("/api/tags"))
@@ -63,14 +67,14 @@ public class AiModelManagementService {
                     .build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                return new Overview(true, false, CATALOG, List.of(), current);
+                return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
             }
-            return new Overview(true, true, CATALOG, installedNames(mapper.readTree(response.body())), current);
+            return new Overview(true, true, CATALOG, installedNames(mapper.readTree(response.body())), current, defaultModel);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return new Overview(true, false, CATALOG, List.of(), current);
+            return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
         } catch (Exception ex) {
-            return new Overview(true, false, CATALOG, List.of(), current);
+            return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
         }
     }
 
@@ -88,9 +92,7 @@ public class AiModelManagementService {
         if (baseUrl.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "尚未配置 Ollama 服务地址");
         }
-        Model model = CATALOG.stream().filter(candidate -> candidate.id().equals(id))
-                .findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到预置模型"));
+        Model model = catalogModel(id);
         if (current != null && current.state().equals("running")) {
             if (current.modelId().equals(id)) {
                 return current;
@@ -101,6 +103,29 @@ public class AiModelManagementService {
         current = queued;
         downloads.submit(() -> pull(model));
         return queued;
+    }
+
+    public String activateMetadataModel(String id) {
+        Model model = catalogModel(id);
+        if (!model.supportsMetadata()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该模型不支持元信息整理");
+        }
+        Overview state = overview();
+        if (!state.reachable()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "无法连接 Ollama");
+        }
+        String installedName = state.installed().stream()
+                .filter(name -> name.equalsIgnoreCase(model.ollamaName()))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "请先下载该模型"));
+        metadataAi.testAndSetDefault(installedName);
+        return installedName;
+    }
+
+    private static Model catalogModel(String id) {
+        return CATALOG.stream().filter(candidate -> candidate.id().equals(id))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到预置模型"));
     }
 
     private void pull(Model model) {

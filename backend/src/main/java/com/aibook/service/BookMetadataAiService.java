@@ -2,6 +2,8 @@ package com.aibook.service;
 
 import com.aibook.model.entity.Book;
 import com.aibook.model.entity.User;
+import com.aibook.model.entity.SystemConfig;
+import com.aibook.repository.SystemConfigRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,19 +42,23 @@ public class BookMetadataAiService {
 
     private final BookService bookService;
     private final ObjectMapper mapper;
-    private final String model;
+    static final String DEFAULT_MODEL_KEY = "ai.metadata.default-model";
+    private final String environmentModel;
+    private final SystemConfigRepository configs;
     private final RestClient client;
     private final Semaphore inferenceSlot = new Semaphore(1);
 
     public BookMetadataAiService(
             BookService bookService,
             ObjectMapper mapper,
+            SystemConfigRepository configs,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl,
             @Value("${aibook.metadata-ai.model:}") String model) {
         this.bookService = bookService;
         this.mapper = mapper;
-        this.model = model.strip();
-        if (baseUrl.isBlank() || this.model.isBlank()) {
+        this.configs = configs;
+        this.environmentModel = model.strip();
+        if (baseUrl.isBlank()) {
             this.client = null;
         } else {
             var httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -66,14 +72,35 @@ public class BookMetadataAiService {
     }
 
     public boolean isConfigured() {
-        return client != null;
+        return client != null && !defaultModel().isBlank();
+    }
+
+    public String defaultModel() {
+        return configs.findById(DEFAULT_MODEL_KEY)
+                .map(SystemConfig::getConfigValue)
+                .filter(value -> !value.isBlank())
+                .orElse(environmentModel);
+    }
+
+    public void testAndSetDefault(String model) {
+        var sample = Book.builder().title("示例书名").author("示例作者").build();
+        generateSuggestions(sample, model);
+        configs.save(SystemConfig.builder()
+                .configKey(DEFAULT_MODEL_KEY)
+                .configValue(model)
+                .description("书籍元信息整理默认模型")
+                .build());
     }
 
     public record Suggestion(String field, String original, String proposed, String evidence) {}
 
     public List<Suggestion> preview(Long id, User user) {
         Book book = bookService.getBookEntity(id, user);
-        if (!isConfigured()) {
+        return generateSuggestions(book, defaultModel());
+    }
+
+    private List<Suggestion> generateSuggestions(Book book, String model) {
+        if (client == null || model.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "尚未配置元信息整理模型");
         }
         if (!inferenceSlot.tryAcquire()) {

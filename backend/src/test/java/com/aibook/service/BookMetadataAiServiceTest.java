@@ -2,11 +2,13 @@ package com.aibook.service;
 
 import com.aibook.model.entity.Book;
 import com.aibook.model.entity.User;
+import com.aibook.model.entity.SystemConfig;
 import com.aibook.repository.BookHighlightRepository;
 import com.aibook.repository.BookListRepository;
 import com.aibook.repository.BookRepository;
 import com.aibook.repository.BookmarkRepository;
 import com.aibook.repository.ReadingProgressRepository;
+import com.aibook.repository.SystemConfigRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +24,35 @@ import static org.mockito.Mockito.when;
 
 class BookMetadataAiServiceTest {
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Test
+    void savedDefaultTakesPrecedenceOverDeploymentFallback() {
+        var configs = mock(SystemConfigRepository.class);
+        var service = new BookMetadataAiService(mock(BookService.class), mapper, configs,
+                "http://ollama:11434", "deployment-default");
+
+        when(configs.findById(BookMetadataAiService.DEFAULT_MODEL_KEY)).thenReturn(Optional.empty());
+        assertThat(service.defaultModel()).isEqualTo("deployment-default");
+
+        when(configs.findById(BookMetadataAiService.DEFAULT_MODEL_KEY)).thenReturn(
+                Optional.of(SystemConfig.builder().configValue("saved-model").build()));
+        assertThat(service.defaultModel()).isEqualTo("saved-model");
+        assertThat(service.isConfigured()).isTrue();
+    }
+
+    @Test
+    void embeddingModelCannotBeActivatedForMetadata() {
+        var metadata = mock(BookMetadataAiService.class);
+        var service = new AiModelManagementService(mapper, metadata, "");
+        try {
+            assertThatExceptionOfType(ResponseStatusException.class)
+                    .isThrownBy(() -> service.activateMetadataModel("embedding"))
+                    .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            verifyNoInteractions(metadata);
+        } finally {
+            service.close();
+        }
+    }
 
     @Test
     void skipsInventedAuthorAndReplacementOfTruncatedDescription() throws Exception {

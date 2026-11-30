@@ -8,6 +8,10 @@
     <p v-if="overview && !overview.configured">请先配置 Ollama 服务地址。</p>
     <p v-else-if="overview && !overview.reachable">当前无法连接 Ollama。</p>
     <p>下载由 Ollama 发起。需要下载代理时，在 Ollama 服务上配置 HTTPS_PROXY 并重启服务。</p>
+    <p v-if="overview?.defaultMetadataModel">
+      当前整理模型：<code>{{ overview.defaultMetadataModel }}</code>
+    </p>
+    <p v-if="success" role="status">{{ success }}</p>
     <ul v-if="overview" class="models">
       <li v-for="model in overview.catalog" :key="model.id">
         <div class="model-info">
@@ -18,11 +22,20 @@
         <el-button
           v-if="!installed(model.ollamaName)"
           :loading="starting === model.id"
-          :disabled="!overview.reachable || !!starting || overview.download?.state === 'running'"
+          :disabled="!overview.reachable || loading || !!starting || overview.download?.state === 'running'"
           @click="start(model.id)"
         >
           {{ overview.download?.modelId === model.id && overview.download.state === 'failed' ? '重试' : '下载' }}
         </el-button>
+        <el-button
+          v-else-if="model.supportsMetadata && !isDefault(model.ollamaName)"
+          :loading="activating === model.id"
+          :disabled="!overview.reachable || loading || !!activating"
+          @click="activate(model.id)"
+        >
+          测试并设为默认
+        </el-button>
+        <el-tag v-else-if="isDefault(model.ollamaName)">默认整理模型</el-tag>
         <div v-if="overview.download?.modelId === model.id" class="download-state" role="status">
           {{ overview.download.message }}
           <el-progress v-if="overview.download.total > 0" :percentage="percentage(overview.download)" />
@@ -48,14 +61,17 @@ interface Download {
 interface Overview {
   configured: boolean
   reachable: boolean
-  catalog: { id: string; name: string; purpose: string; ollamaName: string }[]
+  catalog: { id: string; name: string; purpose: string; ollamaName: string; supportsMetadata: boolean }[]
   installed: string[]
   download: Download | null
+  defaultMetadataModel: string
 }
 
 const overview = ref<Overview>()
 const loading = ref(false)
 const error = ref('')
+const success = ref('')
+const activating = ref('')
 const starting = ref('')
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
@@ -65,12 +81,35 @@ function installed(name: string) {
   return overview.value?.installed.some(model => model.toLowerCase() === name.toLowerCase())
 }
 
+function isDefault(name: string) {
+  return overview.value?.defaultMetadataModel.toLowerCase() === name.toLowerCase()
+}
+
+async function activate(id: string) {
+  activating.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    const { data } = await api.post<{ defaultMetadataModel: string }>(
+      `/api/ai-models/${id}/activate`, null, { ...options, timeout: 50000 },
+    )
+    if (overview.value) overview.value.defaultMetadataModel = data.defaultMetadataModel
+    success.value = '测试通过，已保存默认整理模型。'
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      error.value = (isAxiosError(cause) && cause.response?.data?.message) || '模型测试或保存失败。'
+    }
+  } finally {
+    activating.value = ''
+  }
+}
+
 function percentage(download: Download) {
   return Math.max(0, Math.min(100, Math.floor(download.completed * 100 / download.total)))
 }
 
 async function refresh() {
-  if (loading.value || starting.value || abort.signal.aborted) return
+  if (loading.value || starting.value || activating.value || abort.signal.aborted) return
   loading.value = true
   try {
     const { data } = await api.get<Overview>('/api/ai-models', options)
