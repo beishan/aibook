@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -487,35 +488,75 @@ public class BookService {
 
     @Transactional
     public BookDTO applyMetadataOrganization(Long id, List<MetadataEdit> edits, User user) {
-        if (edits == null || edits.isEmpty() || edits.size() > 3) {
+        if (edits == null || edits.isEmpty() || edits.size() > 5) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择需要采纳的元信息");
         }
         Book book = bookRepository.findOwnedBookForUpdate(id, user)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "书籍不存在"));
         var fields = new HashSet<String>();
         var patch = new BookDTO();
+        Category proposedCategory = null;
+        Set<Tag> proposedTags = Set.of();
         for (MetadataEdit edit : edits) {
-            if (edit == null || edit.field() == null || !fields.add(edit.field())
-                    || !BookMetadataAiService.validValue(edit.field(), edit.proposed())) {
+            if (edit == null || edit.field() == null || !fields.add(edit.field())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效的元信息建议");
             }
             String current = switch (edit.field()) {
                 case "title" -> book.getTitle();
                 case "author" -> book.getAuthor();
                 case "description" -> book.getDescription();
+                case "category" -> book.getCategory() == null ? null : book.getCategory().getId().toString();
+                case "tags" -> BookMetadataAiService.sortedIds(book.getTags().stream().map(Tag::getId).toList());
                 default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持该元信息字段");
             };
             if (!Objects.equals(current, edit.original())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "书籍元信息已变更，请重新生成建议");
             }
             switch (edit.field()) {
-                case "title" -> patch.setTitle(edit.proposed());
-                case "author" -> patch.setAuthor(edit.proposed());
-                case "description" -> patch.setDescription(edit.proposed());
-                default -> throw new IllegalStateException("Unexpected metadata field");
+                case "category" -> proposedCategory = categoryService.getOwnedCategory(
+                        parseMetadataIds(edit.proposed(), 1).getFirst(), user);
+                case "tags" -> proposedTags = tagService.getOwnedTags(parseMetadataIds(edit.proposed(), 8), user);
+                default -> applyMetadataTextEdit(patch, edit);
             }
         }
+        if (proposedCategory != null) {
+            book.setCategory(proposedCategory);
+            BookMetadataSources.mark(book, "category", "manual");
+        }
+        if (!proposedTags.isEmpty()) {
+            var tags = new LinkedHashSet<>(book.getTags());
+            tags.addAll(proposedTags);
+            book.setTags(tags);
+            BookMetadataSources.mark(book, "tags", "manual");
+        }
         return applyBookMetadata(book, patch);
+    }
+
+    private static void applyMetadataTextEdit(BookDTO patch, MetadataEdit edit) {
+        if (!BookMetadataAiService.validValue(edit.field(), edit.proposed())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效的元信息建议");
+        }
+        switch (edit.field()) {
+            case "title" -> patch.setTitle(edit.proposed());
+            case "author" -> patch.setAuthor(edit.proposed());
+            case "description" -> patch.setDescription(edit.proposed());
+            default -> throw new IllegalStateException("Unexpected metadata field");
+        }
+    }
+
+    private static List<Long> parseMetadataIds(String value, int max) {
+        if (value == null || value.isBlank() || value.length() > max * 20) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "分类或标签建议无效");
+        }
+        try {
+            var ids = java.util.Arrays.stream(value.split(",", -1)).map(Long::valueOf).distinct().toList();
+            if (ids.size() > max || ids.stream().anyMatch(id -> id <= 0)) {
+                throw new NumberFormatException("Invalid option IDs");
+            }
+            return ids;
+        } catch (NumberFormatException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "分类或标签建议无效");
+        }
     }
 
     private BookDTO applyBookMetadata(Book book, BookDTO bookDTO) {

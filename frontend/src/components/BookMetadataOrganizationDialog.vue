@@ -8,7 +8,7 @@
     :show-close="!applying"
     @close="emit('close')"
   >
-    <p>根据当前书名、作者和简介生成建议。勾选需要采纳的字段，再确认应用。</p>
+    <p>根据当前书目生成建议，也可从已有分类和标签中给出推荐。勾选需要采纳的字段，再确认应用。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="generated && !suggestions.length" role="status">没有可供采纳的修改建议。</p>
     <section v-for="suggestion in suggestions" :key="suggestion.field" class="suggestion">
@@ -18,9 +18,9 @@
       </label>
       <dl>
         <dt>原值</dt>
-        <dd>{{ suggestion.original || '未填写' }}</dd>
+        <dd>{{ (suggestion.originalLabel ?? suggestion.original) || '未填写' }}</dd>
         <dt>建议</dt>
-        <dd>{{ suggestion.proposed }}</dd>
+        <dd>{{ suggestion.proposedLabel ?? suggestion.proposed }}</dd>
         <dt>依据</dt>
         <dd>{{ suggestion.evidence }}</dd>
       </dl>
@@ -52,13 +52,15 @@ import { message } from '@/utils/message'
 const props = defineProps<{ bookId: number }>()
 const emit = defineEmits<{ close: []; applied: [book: Book] }>()
 
-const fieldNames = { title: '书名', author: '作者', description: '简介' }
+const fieldNames = { title: '书名', author: '作者', description: '简介', category: '分类', tags: '标签' }
 type Field = keyof typeof fieldNames
 interface Suggestion {
   field: Field
   original: string | null
   proposed: string
   evidence: string
+  originalLabel?: string | null
+  proposedLabel?: string | null
 }
 
 const suggestions = ref<Suggestion[]>([])
