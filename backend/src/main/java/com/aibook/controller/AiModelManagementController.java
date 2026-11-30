@@ -29,6 +29,11 @@ public class AiModelManagementController {
         return Map.of("defaultMetadataModel", models.activateMetadataModel(id));
     }
 
+    @PostMapping("/{id}/download/cancel")
+    public AiModelManagementService.Download cancel(@PathVariable String id) {
+        return models.cancel(id);
+    }
+
     @PostMapping("/{id}/download")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public AiModelManagementService.Download download(@PathVariable String id) {

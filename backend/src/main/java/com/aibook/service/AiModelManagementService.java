@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,7 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -47,17 +51,33 @@ public class AiModelManagementService {
     private final BookMetadataAiService metadataAi;
     private final SystemConfigRepository configs;
     private final String baseUrl;
-    private final HttpClient client = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+    private final HttpClient client;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private volatile Download current;
+    private ActiveDownload active;
 
+    private static final class ActiveDownload {
+        private Future<?> future;
+        private InputStream stream;
+    }
+
+    @Autowired
     public AiModelManagementService(
             ObjectMapper mapper,
             BookMetadataAiService metadataAi,
             SystemConfigRepository configs,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl) {
+        this(mapper, metadataAi, configs, baseUrl,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
+    }
+
+    AiModelManagementService(
+            ObjectMapper mapper,
+            BookMetadataAiService metadataAi,
+            SystemConfigRepository configs,
+            String baseUrl,
+            HttpClient client) {
+        this.client = client;
         this.mapper = mapper;
         this.metadataAi = metadataAi;
         this.configs = configs;
@@ -155,8 +175,68 @@ public class AiModelManagementService {
         Download queued = new Download(id, "running", "等待下载", 0, 0);
         saveDownload(queued);
         current = queued;
-        downloads.submit(() -> pull(model));
+        var run = new ActiveDownload();
+        active = run;
+        run.future = downloads.submit(() -> pull(model, run));
         return queued;
+    }
+
+    public Download cancel(String id) {
+        ActiveDownload cancelled;
+        Download result;
+        synchronized (this) {
+            if (current == null || !current.modelId().equals(id)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "该模型没有正在下载的任务");
+            }
+            if ("cancelled".equals(current.state())) {
+                return current;
+            }
+            if (active == null || !"running".equals(current.state())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "该模型下载已结束");
+            }
+            result = new Download(id, "cancelled", "已取消本次下载请求",
+                    current.completed(), current.total());
+            saveDownload(result);
+            cancelled = active;
+            active = null;
+            current = result;
+        }
+        cancelled.future.cancel(true);
+        closeStream(cancelled.stream);
+        return result;
+    }
+
+    private synchronized boolean attachStream(ActiveDownload run, InputStream stream) {
+        if (active != run) {
+            return false;
+        }
+        run.stream = stream;
+        return true;
+    }
+
+    private synchronized boolean publishProgress(ActiveDownload run, Download progress, boolean persist) {
+        if (active != run) {
+            return false;
+        }
+        publish(progress, persist);
+        return true;
+    }
+
+    private synchronized void finish(ActiveDownload run, Model model, String state, String message) {
+        if (active == run) {
+            publish(new Download(model.id(), state, message, current.completed(), current.total()), true);
+            active = null;
+        }
+    }
+
+    private static void closeStream(InputStream stream) {
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (IOException ex) {
+                log.debug("Unable to close AI model download stream");
+            }
+        }
     }
 
     public String activateMetadataModel(String id) {
@@ -182,7 +262,7 @@ public class AiModelManagementService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到预置模型"));
     }
 
-    private void pull(Model model) {
+    private void pull(Model model, ActiveDownload run) {
         try {
             String body = mapper.writeValueAsString(Map.of("model", model.ollamaName(), "stream", true));
             var request = HttpRequest.newBuilder(uri("/api/pull"))
@@ -192,37 +272,43 @@ public class AiModelManagementService {
                     .build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (var reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                if (!attachStream(run, response.body())) {
+                    return;
+                }
                 if (response.statusCode() != 200) {
-                    fail(model, "Ollama 拒绝了下载请求");
+                    finish(run, model, "failed", "Ollama 拒绝了下载请求");
                     return;
                 }
                 long lastPersistedAt = System.nanoTime();
                 for (String line; (line = reader.readLine()) != null; ) {
                     JsonNode event = mapper.readTree(line);
                     if (event.hasNonNull("error")) {
-                        fail(model, "模型下载失败，请检查 Ollama 下载日志和代理设置");
+                        finish(run, model, "failed", "模型下载失败，请检查 Ollama 下载日志和代理设置");
                         return;
                     }
                     String status = event.path("status").asText();
                     if ("success".equals(status)) {
-                        publish(new Download(model.id(), "completed", "下载完成", 0, 0), true);
+                        finish(run, model, "completed", "下载完成");
                         return;
                     }
                     long now = System.nanoTime();
                     boolean checkpoint = now - lastPersistedAt >= PROGRESS_INTERVAL_NANOS;
-                    publish(new Download(model.id(), "running", progressMessage(status),
-                            event.path("completed").asLong(), event.path("total").asLong()), checkpoint);
+                    var progress = new Download(model.id(), "running", progressMessage(status),
+                            event.path("completed").asLong(), event.path("total").asLong());
+                    if (!publishProgress(run, progress, checkpoint)) {
+                        return;
+                    }
                     if (checkpoint) {
                         lastPersistedAt = now;
                     }
                 }
-                fail(model, "下载连接已中断，可再次尝试");
+                finish(run, model, "failed", "下载连接已中断，可再次尝试");
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            fail(model, "下载任务已中断");
+            finish(run, model, "failed", "下载任务已中断");
         } catch (Exception ex) {
-            fail(model, "无法下载模型，请检查 Ollama 的服务状态、网络和磁盘空间");
+            finish(run, model, "failed", "无法下载模型，请检查 Ollama 的服务状态、网络和磁盘空间");
         }
     }
 
@@ -238,18 +324,18 @@ public class AiModelManagementService {
         };
     }
 
-    private void fail(Model model, String message) {
-        Download previous = current;
-        publish(new Download(model.id(), "failed", message,
-                previous.completed(), previous.total()), true);
-    }
-
     private URI uri(String path) {
         return URI.create(baseUrl + path);
     }
 
     @PreDestroy
     void close() {
-        downloads.shutdownNow();
+        InputStream stream;
+        synchronized (this) {
+            stream = active == null ? null : active.stream;
+            active = null;
+            downloads.shutdownNow();
+        }
+        closeStream(stream);
     }
 }

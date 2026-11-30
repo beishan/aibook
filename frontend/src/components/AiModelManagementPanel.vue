@@ -36,9 +36,17 @@
           测试并设为默认
         </el-button>
         <el-tag v-else-if="isDefault(model.ollamaName)">默认整理模型</el-tag>
+        <el-button
+          v-if="overview.download?.modelId === model.id && overview.download.state === 'running'"
+          :loading="cancelling === model.id"
+          :disabled="loading || !!cancelling"
+          @click="cancel(model.id)"
+        >
+          取消下载
+        </el-button>
         <div v-if="overview.download?.modelId === model.id" class="download-state" role="status">
           {{ overview.download.message }}
-          <el-progress v-if="overview.download.total > 0" :percentage="percentage(overview.download)" />
+          <el-progress v-if="overview.download.state === 'running' && overview.download.total > 0" :percentage="percentage(overview.download)" />
         </div>
       </li>
     </ul>
@@ -73,6 +81,7 @@ const error = ref('')
 const success = ref('')
 const activating = ref('')
 const starting = ref('')
+const cancelling = ref('')
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
@@ -83,7 +92,7 @@ function installed(name: string) {
 
 function isRetry(id: string) {
   const download = overview.value?.download
-  return download?.modelId === id && ['failed', 'interrupted'].includes(download.state)
+  return download?.modelId === id && ['failed', 'interrupted', 'cancelled'].includes(download.state)
 }
 
 function isDefault(name: string) {
@@ -114,16 +123,32 @@ function percentage(download: Download) {
 }
 
 async function refresh() {
-  if (loading.value || starting.value || activating.value || abort.signal.aborted) return
+  if (loading.value || starting.value || activating.value || cancelling.value || abort.signal.aborted) return
   loading.value = true
   try {
     const { data } = await api.get<Overview>('/api/ai-models', options)
+    if (cancelling.value) return
     overview.value = data
     error.value = ''
   } catch {
     if (!abort.signal.aborted) error.value = '无法读取 AI 模型状态。'
   } finally {
     loading.value = false
+  }
+}
+
+async function cancel(id: string) {
+  cancelling.value = id
+  error.value = ''
+  try {
+    const { data } = await api.post<Download>(`/api/ai-models/${id}/download/cancel`, null, options)
+    if (overview.value) overview.value.download = data
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      error.value = (isAxiosError(cause) && cause.response?.data?.message) || '无法取消下载。'
+    }
+  } finally {
+    cancelling.value = ''
   }
 }
 

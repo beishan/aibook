@@ -1,6 +1,7 @@
 package com.aibook.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -8,11 +9,63 @@ import static org.mockito.Mockito.when;
 import com.aibook.model.entity.SystemConfig;
 import com.aibook.repository.SystemConfigRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 
 class AiModelManagementServiceTest {
+    @Test
+    void cancellationClosesStreamAndKeepsTheCancelledState() throws Exception {
+        var configs = mock(SystemConfigRepository.class);
+        var metadata = mock(BookMetadataAiService.class);
+        var client = mock(HttpClient.class);
+        var reading = new CountDownLatch(1);
+        var closed = new CountDownLatch(1);
+        InputStream stream = new InputStream() {
+            @Override
+            public int read() {
+                reading.countDown();
+                try {
+                    closed.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return -1;
+            }
+
+            @Override
+            public void close() {
+                closed.countDown();
+            }
+        };
+        @SuppressWarnings("unchecked")
+        HttpResponse<InputStream> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn(stream);
+        when(client.send(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
+                .thenReturn(response);
+        var service = new AiModelManagementService(new ObjectMapper(), metadata, configs,
+                "http://ollama:11434", client);
+
+        try {
+            service.start("qwen");
+            assertThat(reading.await(5, TimeUnit.SECONDS)).isTrue();
+            var cancelled = service.cancel("qwen");
+            assertThat(closed.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(cancelled.state()).isEqualTo("cancelled");
+            assertThat(service.cancel("qwen")).isEqualTo(cancelled);
+        } finally {
+            service.close();
+        }
+    }
+
     @Test
     void restartTurnsRunningDownloadIntoRetryableInterruption() throws Exception {
         var mapper = new ObjectMapper();
