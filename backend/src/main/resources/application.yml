@@ -43,6 +43,9 @@ aibook:
   metadata-ai:
     base-url: ${AIBOOK_METADATA_AI_BASE_URL:}
     model: ${AIBOOK_METADATA_AI_MODEL:}
+  semantic-index:
+    enabled: ${AIBOOK_SEMANTIC_INDEX_ENABLED:false}
+    base-url: ${AIBOOK_EMBEDDING_BASE_URL:${AIBOOK_METADATA_AI_BASE_URL:}}
 
 # JWT Configuration
 jwt:

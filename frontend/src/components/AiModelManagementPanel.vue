@@ -2,7 +2,7 @@
   <section class="card glass model-management">
     <header>
       <h2>AI 模型</h2>
-      <el-button :loading="loading" @click="refresh">刷新</el-button>
+      <el-button :loading="loading" @click="refreshPage">刷新</el-button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="overview && !overview.configured">请先配置 Ollama 服务地址。</p>
@@ -73,6 +73,17 @@
         </div>
       </li>
     </ul>
+    <section v-if="semanticIndex" class="semantic-index" aria-label="语义索引">
+      <h3>书库语义索引</h3>
+      <p v-if="!semanticIndex.enabled">向量回填未启用。</p>
+      <p v-else-if="!semanticIndex.schemaReady">等待准备语义索引数据库结构。</p>
+      <p v-else-if="!semanticIndex.embedConfigured">等待配置向量模型服务。</p>
+      <p v-else>
+        已索引 {{ semanticIndex.indexed ?? 0 }} / {{ semanticIndex.total ?? 0 }} 本
+        <span v-if="semanticIndex.running"> · 正在生成向量</span>
+      </p>
+      <p v-if="semanticIndex.lastError" role="status">{{ semanticIndex.lastError }}</p>
+    </section>
     <section v-if="overview?.downloadHistory?.length" class="download-history">
       <h3>下载历史</h3>
       <ol class="models">
@@ -126,7 +137,19 @@ const savedProxyUnavailable = computed(() => {
   return !!settings && settings.proxyId !== null && !settings.options.some(option => option.id === settings.proxyId)
 })
 
+interface SemanticIndex {
+  enabled: boolean
+  schemaReady: boolean
+  embedConfigured: boolean
+  running: boolean
+  total: number | null
+  indexed: number | null
+  lastError: string | null
+}
+
 const overview = ref<Overview>()
+const semanticIndex = ref<SemanticIndex>()
+let indexLoading = false
 const loading = ref(false)
 const error = ref('')
 const success = ref('')
@@ -136,6 +159,24 @@ const cancelling = ref('')
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
+
+async function refreshSemanticIndex() {
+  if (indexLoading || abort.signal.aborted) return
+  indexLoading = true
+  try {
+    const { data } = await api.get<SemanticIndex>('/api/ai-models/semantic-index', options)
+    semanticIndex.value = data
+  } catch {
+    semanticIndex.value = undefined
+  } finally {
+    indexLoading = false
+  }
+}
+
+function refreshPage() {
+  void refresh()
+  void refreshSemanticIndex()
+}
 
 async function loadProxy() {
   try {
@@ -270,7 +311,7 @@ async function start(id: string) {
 }
 
 onMounted(() => {
-  void refresh()
+  refreshPage()
   void loadProxy()
   refreshTimer = setInterval(() => {
     if (overview.value?.download?.state === 'running') void refresh()
