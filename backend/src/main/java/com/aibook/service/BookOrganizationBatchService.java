@@ -12,7 +12,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,7 +58,13 @@ public class BookOrganizationBatchService {
     public record JobSummary(Long id, String model, Instant createdAt) {}
 
     public record ItemView(Long id, Long bookId, String title, Status status, String failure,
-                           List<BookMetadataAiService.Suggestion> suggestions) {}
+                           String suggestionRevision, List<BookMetadataAiService.Suggestion> suggestions) {}
+
+    public record ApplySelection(Long itemId, String suggestionRevision, List<String> fields) {}
+
+    public enum ApplyStatus { APPLIED, ALREADY_APPLIED, CONFLICT, FAILED }
+
+    public record ApplyOutcome(Long itemId, ApplyStatus status, String message) {}
 
     public record JobView(JobSummary job, List<ItemView> items) {}
 
@@ -109,17 +121,55 @@ public class BookOrganizationBatchService {
     }
 
     @Transactional
-    public ItemView apply(Long jobId, Long itemId, List<String> fields, User user) {
+    public ItemView apply(Long jobId, Long itemId, String revision, List<String> fields, User user) {
         var item = ownedItem(jobId, itemId, user);
+        applySelection(item, revision, fields, user);
+        return view(item);
+    }
+
+    public List<ApplyOutcome> applyMany(Long jobId, List<ApplySelection> selections, User user) {
+        if (selections == null || selections.isEmpty() || selections.size() > MAX_BATCH_SIZE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择 1 至 30 本待应用的书籍");
+        }
+        var itemIds = new HashSet<Long>();
+        for (ApplySelection selection : selections) {
+            if (selection == null || selection.itemId() == null || selection.itemId() <= 0
+                    || !itemIds.add(selection.itemId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含重复或无效的书目");
+            }
+            validateFields(selection.fields());
+        }
+        ownedJob(jobId, user);
+        var outcomes = new ArrayList<ApplyOutcome>();
+        for (ApplySelection selection : selections) {
+            try {
+                var status = transactions.execute(transaction -> applySelection(
+                        ownedItem(jobId, selection.itemId(), user), selection.suggestionRevision(),
+                        selection.fields(), user));
+                outcomes.add(new ApplyOutcome(selection.itemId(), status, null));
+            } catch (ResponseStatusException ex) {
+                ApplyStatus status = ex.getStatusCode().value() == HttpStatus.CONFLICT.value()
+                        ? ApplyStatus.CONFLICT : ApplyStatus.FAILED;
+                outcomes.add(new ApplyOutcome(selection.itemId(), status, ex.getReason()));
+            } catch (RuntimeException ex) {
+                log.warn("Unable to apply book organization item {}: {}",
+                        selection.itemId(), ex.getClass().getSimpleName());
+                outcomes.add(new ApplyOutcome(selection.itemId(), ApplyStatus.FAILED, "应用失败，请稍后重试"));
+            }
+        }
+        return List.copyOf(outcomes);
+    }
+
+    private ApplyStatus applySelection(BookOrganizationItem item, String revision, List<String> fields, User user) {
         if (item.getStatus() == Status.APPLIED) {
-            return view(item);
+            return ApplyStatus.ALREADY_APPLIED;
         }
         if (item.getStatus() != Status.READY) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该书目没有待应用的建议");
         }
-        if (fields == null || fields.isEmpty() || fields.size() > 5
-                || fields.stream().anyMatch(Objects::isNull)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择要采纳的字段");
+        validateFields(fields);
+        if (revision == null || !revision.equals(suggestionRevision(item))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "建议已更新，请刷新后重新审核");
         }
         var selected = new LinkedHashSet<>(fields);
         var edits = readSuggestions(item).stream()
@@ -132,7 +182,14 @@ public class BookOrganizationBatchService {
         }
         bookService.applyMetadataOrganization(item.getBook().getId(), edits, user);
         item.setStatus(Status.APPLIED);
-        return view(item);
+        return ApplyStatus.APPLIED;
+    }
+
+    private static void validateFields(List<String> fields) {
+        if (fields == null || fields.isEmpty() || fields.size() > 5
+                || fields.stream().anyMatch(Objects::isNull)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择要采纳的字段");
+        }
     }
 
     @Transactional
@@ -257,8 +314,18 @@ public class BookOrganizationBatchService {
 
     private ItemView view(BookOrganizationItem item) {
         var book = item.getBook();
+        boolean ready = item.getStatus() == Status.READY;
         return new ItemView(item.getId(), book.getId(), book.getTitle(), item.getStatus(), item.getFailure(),
-                item.getStatus() == Status.READY ? readSuggestions(item) : List.of());
+                ready ? suggestionRevision(item) : null, ready ? readSuggestions(item) : List.of());
+    }
+
+    private static String suggestionRevision(BookOrganizationItem item) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(item.getSuggestions().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private List<BookMetadataAiService.Suggestion> readSuggestions(BookOrganizationItem item) {

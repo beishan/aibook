@@ -23,7 +23,9 @@ public class BookOrganizationBatchController {
 
     public record CreateRequest(List<Long> bookIds) {}
 
-    public record ApplyRequest(List<String> fields) {}
+    public record ApplyRequest(String suggestionRevision, List<String> fields) {}
+
+    public record BatchApplyRequest(List<BookOrganizationBatchService.ApplySelection> selections) {}
 
     @GetMapping
     public List<BookOrganizationBatchService.JobSummary> list(Authentication authentication) {
@@ -49,7 +51,14 @@ public class BookOrganizationBatchController {
     @PostMapping("/{jobId}/items/{itemId}/apply")
     public BookOrganizationBatchService.ItemView apply(Authentication authentication, @PathVariable Long jobId,
             @PathVariable Long itemId, @RequestBody ApplyRequest request) {
-        return batches.apply(jobId, itemId, request.fields(), users.findByUsername(authentication.getName()));
+        return batches.apply(jobId, itemId, request.suggestionRevision(), request.fields(),
+                users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/apply")
+    public List<BookOrganizationBatchService.ApplyOutcome> applyMany(
+            Authentication authentication, @PathVariable Long jobId, @RequestBody BatchApplyRequest request) {
+        return batches.applyMany(jobId, request.selections(), users.findByUsername(authentication.getName()));
     }
 
     @PostMapping("/{jobId}/items/{itemId}/regenerate")

@@ -4,6 +4,8 @@
     title="批量整理元信息"
     width="min(780px, 94vw)"
     :close-on-click-modal="false"
+    :close-on-press-escape="action !== 'apply-many'"
+    :show-close="action !== 'apply-many'"
     @close="emit('close')"
   >
     <p v-if="error" role="alert">{{ error }}</p>
@@ -62,6 +64,59 @@
           </button>
         </li>
       </ul>
+      <details v-if="readyItems.length" class="batch-review">
+        <summary>多本统一采纳</summary>
+        <fieldset class="batch-fields">
+          <legend>选择要应用的字段</legend>
+          <label v-for="(label, field) in fieldLabels" :key="field">
+            <input v-model="bulkFields" type="checkbox" :value="field" :disabled="!!action">
+            {{ label }}
+          </label>
+        </fieldset>
+        <div class="batch-row">
+          <el-button :disabled="!!action" @click="bulkItemIds = readyItems.map(item => item.id)">
+            全选待审核书目
+          </el-button>
+          <el-button :disabled="!!action" @click="bulkItemIds = []">清空选择</el-button>
+        </div>
+        <ul class="bulk-items" aria-label="选择待审核书目">
+          <li v-for="item in readyItems" :key="item.id">
+            <label>
+              <input v-model="bulkItemIds" type="checkbox" :value="item.id" :disabled="!!action">
+              {{ displayBookName(item.title) }}
+            </label>
+            <ul v-if="bulkItemIds.includes(item.id)" class="bulk-values">
+              <li v-for="suggestion in item.suggestions.filter(entry => bulkFields.includes(entry.field))"
+                  :key="suggestion.field">
+                {{ fieldLabels[suggestion.field] }}：
+                {{ (suggestion.originalLabel ?? suggestion.original) || '未填写' }}
+                → {{ suggestion.proposedLabel ?? suggestion.proposed }}
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <div class="batch-row">
+          <span>将应用 {{ bulkSelections.length }} 本书、{{ bulkFieldCount }} 项建议。</span>
+          <el-button
+            type="primary"
+            :disabled="!!action || !bulkSelections.length"
+            :loading="action === 'apply-many'"
+            @click="applyMany"
+          >
+            确认应用所选建议
+          </el-button>
+        </div>
+      </details>
+      <section v-if="bulkResults.length" class="batch-review" aria-label="多本应用结果">
+        <strong>应用结果</strong>
+        <ul class="bulk-results" role="status">
+          <li v-for="result in bulkResults" :key="result.itemId">
+            {{ displayBookName(batch.items.find(item => item.id === result.itemId)?.title ?? `书目 ${result.itemId}`) }}
+            · {{ outcomeLabels[result.status] }}
+            <span v-if="result.message"> · {{ result.message }}</span>
+          </li>
+        </ul>
+      </section>
       <section v-if="activeItem" class="batch-review">
         <strong>{{ displayBookName(activeItem.title) }}</strong>
         <p v-if="activeItem.failure">{{ activeItem.failure }}</p>
@@ -107,6 +162,7 @@
 
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
+import { ElMessageBox } from 'element-plus'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useBookNameDisplay } from '@/composables/useBookNameDisplay'
 import api from '@/utils/api'
@@ -123,6 +179,9 @@ const statusLabels = {
   EMPTY: '无建议',
   FAILED: '失败',
   APPLIED: '已应用',
+}
+const outcomeLabels = {
+  APPLIED: '已应用', ALREADY_APPLIED: '此前已应用', CONFLICT: '内容冲突', FAILED: '应用失败',
 }
 const fieldLabels: Record<string, string> = {
   title: '书名', author: '作者', description: '简介', category: '分类', tags: '标签',
@@ -149,7 +208,14 @@ interface Item {
   title: string
   status: keyof typeof statusLabels
   failure: string | null
+  suggestionRevision: string | null
   suggestions: Suggestion[]
+}
+
+interface ApplyOutcome {
+  itemId: number
+  status: keyof typeof outcomeLabels
+  message: string | null
 }
 
 interface Batch {
@@ -164,6 +230,9 @@ const jobs = ref<JobSummary[]>([])
 const batch = ref<Batch>()
 const activeItemId = ref<number>()
 const selectedFields = ref<string[]>([])
+const bulkFields = ref<string[]>([])
+const bulkItemIds = ref<number[]>([])
+const bulkResults = ref<ApplyOutcome[]>([])
 const action = ref('')
 const refreshing = ref(false)
 const error = ref('')
@@ -176,7 +245,24 @@ const hasFailures = computed(() => batch.value?.items.some(item => item.status =
 const processedCount = computed(() => batch.value?.items.filter(item =>
   item.status !== 'PENDING' && item.status !== 'RUNNING').length ?? 0)
 
+const readyItems = computed(() => batch.value?.items.filter(item => item.status === 'READY') ?? [])
+const bulkSelections = computed(() => readyItems.value
+  .filter(item => item.suggestionRevision && bulkItemIds.value.includes(item.id))
+  .map(item => ({
+    itemId: item.id,
+    suggestionRevision: item.suggestionRevision,
+    fields: item.suggestions.filter(suggestion => bulkFields.value.includes(suggestion.field))
+      .map(suggestion => suggestion.field),
+  }))
+  .filter(selection => selection.fields.length > 0))
+const bulkFieldCount = computed(() => bulkSelections.value.reduce((total, entry) => total + entry.fields.length, 0))
+
 watch(activeItemId, () => { selectedFields.value = [] })
+watch(() => batch.value?.job.id, () => {
+  bulkFields.value = []
+  bulkItemIds.value = []
+  bulkResults.value = []
+})
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString('zh-CN')
@@ -280,7 +366,7 @@ async function updateItem(operation: 'apply' | 'regenerate', fields?: string[]) 
   error.value = ''
   try {
     const { data } = await api.post<Item>(`${root}/${id}/items/${item.id}/${operation}`,
-      fields ? { fields } : null, options)
+      fields ? { fields, suggestionRevision: item.suggestionRevision } : null, options)
     if (batch.value?.job.id === id) {
       batch.value.items = batch.value.items.map(entry => entry.id === data.id ? data : entry)
     }
@@ -291,6 +377,38 @@ async function updateItem(operation: 'apply' | 'regenerate', fields?: string[]) 
     }
   } catch (cause) {
     report(cause, '操作失败，请稍后重试。')
+  } finally {
+    action.value = ''
+  }
+}
+
+async function applyMany() {
+  const id = batch.value?.job.id
+  const selections = bulkSelections.value
+  if (!id || !selections.length || action.value) return
+  viewRevision += 1
+  action.value = 'apply-many'
+  error.value = ''
+  try {
+    const fieldCount = selections.reduce((total, entry) => total + entry.fields.length, 0)
+    try {
+      await ElMessageBox.confirm(
+        `将应用 ${selections.length} 本书的 ${fieldCount} 项建议。请确认已检查预览。`,
+        '确认多本应用',
+        { confirmButtonText: '应用', cancelButtonText: '返回' },
+      )
+    } catch {
+      return
+    }
+    const { data } = await api.post<ApplyOutcome[]>(`${root}/${id}/apply`, { selections }, options)
+    bulkResults.value = data
+    bulkItemIds.value = data.filter(entry => entry.status === 'CONFLICT' || entry.status === 'FAILED')
+      .map(entry => entry.itemId)
+    if (data.some(entry => entry.status === 'APPLIED')) emit('applied')
+    const refreshed = await api.get<Batch>(`${root}/${id}`, options)
+    showBatch(refreshed.data)
+  } catch (cause) {
+    report(cause, '无法获取应用结果，请刷新批次确认后再试。')
   } finally {
     action.value = ''
   }
@@ -356,6 +474,30 @@ onUnmounted(() => {
   border: 1px solid var(--el-border-color);
   border-radius: 8px;
   padding: 12px;
+}
+
+details.batch-review,
+.batch-review + .batch-review {
+  margin-block: 12px;
+}
+
+.batch-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.bulk-items,
+.bulk-results {
+  max-height: 240px;
+  overflow: auto;
+  padding-inline-start: 1.5em;
+  overflow-wrap: anywhere;
+}
+
+.bulk-values {
+  padding-inline-start: 1.5em;
 }
 
 .batch-suggestions dl {
