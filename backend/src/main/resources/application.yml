@@ -39,6 +39,11 @@ spring:
       max-file-size: 500MB
       max-request-size: 500MB
 
+aibook:
+  metadata-ai:
+    base-url: ${AIBOOK_METADATA_AI_BASE_URL:}
+    model: ${AIBOOK_METADATA_AI_MODEL:}
+
 # JWT Configuration
 jwt:
   secret: ${JWT_SECRET:your-secret-key-change-in-production}

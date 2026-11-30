@@ -1,0 +1,43 @@
+package com.aibook.controller;
+
+import com.aibook.dto.BookDTO;
+import com.aibook.service.BookMetadataAiService;
+import com.aibook.service.BookService;
+import com.aibook.service.UserService;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/books")
+public class BookMetadataAiController {
+    private final BookMetadataAiService metadataAiService;
+    private final BookService bookService;
+    private final UserService userService;
+
+    @GetMapping("/metadata-organization/status")
+    public Map<String, Boolean> status() {
+        return Map.of("configured", metadataAiService.isConfigured());
+    }
+
+    @PostMapping("/{id}/metadata-organization/preview")
+    public List<BookMetadataAiService.Suggestion> preview(Authentication authentication, @PathVariable Long id) {
+        return metadataAiService.preview(id, userService.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{id}/metadata-organization/apply")
+    public BookDTO apply(
+            Authentication authentication,
+            @PathVariable Long id,
+            @RequestBody List<BookService.MetadataEdit> edits) {
+        return bookService.applyMetadataOrganization(id, edits, userService.findByUsername(authentication.getName()));
+    }
+}

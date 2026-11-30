@@ -56,6 +56,9 @@
                 <el-dropdown-item command="shelf">
                   📚 {{ book.onShelf ? '移出书架' : '加入书架' }}
                 </el-dropdown-item>
+                <el-dropdown-item v-if="metadataOrganizationConfigured" command="organize-metadata">
+                  整理元信息
+                </el-dropdown-item>
                 <el-dropdown-item command="scrape" :disabled="scraping">
                   🔍 {{ scraping ? '刮削中...' : '刮削元数据' }}
                 </el-dropdown-item>
@@ -896,6 +899,14 @@
       <button class="btn btn-primary" @click="handleDetailBack">返回书库</button>
     </div>
 
+    <BookMetadataOrganizationDialog
+      v-if="book && showMetadataOrganization"
+      :key="book.id"
+      :book-id="book.id"
+      @close="showMetadataOrganization = false"
+      @applied="handleMetadataOrganizationApplied"
+    />
+
     <!-- 刮削对话框 -->
     <ScraperDialog
       :book="scraperTargetBook"
@@ -1089,6 +1100,8 @@ import { useBookStore } from '@/stores/book'
 import { useCategoryStore } from '@/stores/category'
 import { useTagStore } from '@/stores/tag'
 import api from '@/utils/api'
+import BookMetadataOrganizationDialog from '@/components/BookMetadataOrganizationDialog.vue'
+import type { Book } from '@/stores/book'
 import { downloadCover } from '@/utils/scraper'
 import { getCoverThumbnailUrl } from '@/utils/cover'
 import { formatChinaDateTime } from '@/utils/dateTime'
@@ -1126,6 +1139,27 @@ const activeTabIndex = computed(() => Math.max(
   detailTabs.findIndex(tab => tab.key === activeTab.value),
 ))
 const scraping = ref(false)
+const showMetadataOrganization = ref(false)
+const metadataOrganizationConfigured = ref(false)
+
+const loadMetadataOrganizationStatus = async () => {
+  try {
+    const { data } = await api.get<{ configured: boolean }>('/api/books/metadata-organization/status', {
+      headers: { 'X-Suppress-Error-Toast': 'true' },
+    })
+    metadataOrganizationConfigured.value = data.configured
+  } catch {
+    metadataOrganizationConfigured.value = false
+  }
+}
+
+const handleMetadataOrganizationApplied = (updatedBook: Book) => {
+  showMetadataOrganization.value = false
+  if (book.value?.id === updatedBook.id) {
+    book.value = updatedBook
+    void loadBook()
+  }
+}
 const reparsing = ref(false)
 const downloadingCover = ref(false)
 const downloadingBook = ref(false)
@@ -1579,6 +1613,9 @@ const handleBookActionCommand = (command: string) => {
   switch (command) {
     case 'shelf':
       void handleToggleShelf()
+      break
+    case 'organize-metadata':
+      showMetadataOrganization.value = true
       break
     case 'scrape':
       void handleScrape()
@@ -2296,6 +2333,7 @@ const formatDate = (dateStr?: string) => {
 
 onMounted(() => {
   loadBook()
+  void loadMetadataOrganizationStatus()
   categoryStore.refresh()
   tagStore.fetchTags()
 })

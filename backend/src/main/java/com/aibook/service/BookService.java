@@ -29,8 +29,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -441,7 +443,45 @@ public class BookService {
      */
     @Transactional
     public BookDTO updateBookMetadata(Long id, BookDTO bookDTO, User user) {
-        Book book = getBookEntity(id, user);
+        return applyBookMetadata(getBookEntity(id, user), bookDTO);
+    }
+
+    public record MetadataEdit(String field, String original, String proposed) {}
+
+    @Transactional
+    public BookDTO applyMetadataOrganization(Long id, List<MetadataEdit> edits, User user) {
+        if (edits == null || edits.isEmpty() || edits.size() > 3) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择需要采纳的元信息");
+        }
+        Book book = bookRepository.findOwnedBookForUpdate(id, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "书籍不存在"));
+        var fields = new HashSet<String>();
+        var patch = new BookDTO();
+        for (MetadataEdit edit : edits) {
+            if (edit == null || edit.field() == null || !fields.add(edit.field())
+                    || !BookMetadataAiService.validValue(edit.field(), edit.proposed())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效的元信息建议");
+            }
+            String current = switch (edit.field()) {
+                case "title" -> book.getTitle();
+                case "author" -> book.getAuthor();
+                case "description" -> book.getDescription();
+                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持该元信息字段");
+            };
+            if (!Objects.equals(current, edit.original())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "书籍元信息已变更，请重新生成建议");
+            }
+            switch (edit.field()) {
+                case "title" -> patch.setTitle(edit.proposed());
+                case "author" -> patch.setAuthor(edit.proposed());
+                case "description" -> patch.setDescription(edit.proposed());
+                default -> throw new IllegalStateException("Unexpected metadata field");
+            }
+        }
+        return applyBookMetadata(book, patch);
+    }
+
+    private BookDTO applyBookMetadata(Book book, BookDTO bookDTO) {
         String metadataSource = bookDTO.getMetadataSource() == null
                 || bookDTO.getMetadataSource().isBlank()
                 ? "manual"

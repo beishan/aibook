@@ -51,6 +51,8 @@ services:
       SCANNING_DIRECTORIES: /scanfolder
       UPLOAD_PATH: /app/uploads
       CRAWLER_STORAGE_PATH: /app/crawler-data
+      AIBOOK_METADATA_AI_BASE_URL: ${AIBOOK_METADATA_AI_BASE_URL:-}
+      AIBOOK_METADATA_AI_MODEL: ${AIBOOK_METADATA_AI_MODEL:-}
       BACKUP_HOST_PATH: ${BACKUP_PATH:-/vol1/docker/aibook/backups}
       JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx512m}
       LOGGING_LEVEL_COM_AIBOOK: ${APP_LOG_LEVEL:-INFO}
