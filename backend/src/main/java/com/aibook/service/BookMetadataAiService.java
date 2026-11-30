@@ -5,6 +5,7 @@ import com.aibook.model.entity.User;
 import com.aibook.model.entity.SystemConfig;
 import com.aibook.repository.SystemConfigRepository;
 import com.aibook.service.BookMetadataTaxonomyService.Context;
+import com.aibook.service.BookParsingService.MetadataIntroduction;
 import com.aibook.service.BookMetadataTaxonomyService.CrawlerEvidence;
 import com.aibook.service.BookMetadataTaxonomyService.Option;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -36,11 +37,12 @@ public class BookMetadataAiService {
     private static final Map<String, Object> OUTPUT_SCHEMA = Map.of(
             "type", "object",
             "additionalProperties", false,
-            "required", List.of("title", "author", "description", "categoryId", "tagIds"),
+            "required", List.of("title", "author", "description", "descriptionEvidence", "categoryId", "tagIds"),
             "properties", Map.of(
                     "title", NULLABLE_TEXT,
                     "author", NULLABLE_TEXT,
                     "description", NULLABLE_TEXT,
+                    "descriptionEvidence", NULLABLE_TEXT,
                     "categoryId", Map.of("type", List.of("integer", "null")),
                     "tagIds", Map.of("type", List.of("array", "null"), "maxItems", 8,
                             "items", Map.of("type", "integer"))));
@@ -49,13 +51,18 @@ public class BookMetadataAiService {
             title 只清理明显的站点后缀或广告，保留副标题、系列名和卷号。
             author 只能从已有作者字段或书名中的明确署名提取，不要猜测作者。
             description 只整理现有简介中的排版或推广内容，不要补写情节。
-            linkedSourceDescription 是供分类和标签参考的关联采集简介，description 为空时不要代写。
+            linkedSourceDescription 是供分类和标签参考的可信来源简介。存在该字段时无需补写简介。
+            当前与来源简介均为空且 openingExcerpt 非空时，可以为 description 生成 40 至 480 字的草稿。
+            草稿只概括所给片段，不能猜测后续情节、人物身份或全书结论。
+            生成草稿时，descriptionEvidence 必须逐字引用 openingExcerpt 中的 8 至 100 字。
+            其他情况下 descriptionEvidence 返回 null。
             categoryId 只能选择 categoryOptions 中适合本书的 id，保持现有分类时返回 null。
             tagIds 只能选择 tagOptions 中适合新增的 id，最多 8 个。保留已有标签。
             每个字段返回建议值。无需修改或证据不足时返回 null。
             """;
 
     private final BookMetadataTaxonomyService taxonomy;
+    private final BookParsingService parsing;
     private final ObjectMapper mapper;
     static final String DEFAULT_MODEL_KEY = "ai.metadata.default-model";
     private final String environmentModel;
@@ -65,11 +72,13 @@ public class BookMetadataAiService {
 
     public BookMetadataAiService(
             BookMetadataTaxonomyService taxonomy,
+            BookParsingService parsing,
             ObjectMapper mapper,
             SystemConfigRepository configs,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl,
             @Value("${aibook.metadata-ai.model:}") String model) {
         this.taxonomy = taxonomy;
+        this.parsing = parsing;
         this.mapper = mapper;
         this.configs = configs;
         this.environmentModel = model.strip();
@@ -99,7 +108,7 @@ public class BookMetadataAiService {
 
     public void testAndSetDefault(String model) {
         var sample = Book.builder().title("示例书名").author("示例作者").build();
-        generateSuggestions(new Context(sample, null, List.of(), List.of(), List.of()), model);
+        generateSuggestions(new Context(sample, null, List.of(), List.of(), List.of()), model, null);
         configs.save(SystemConfig.builder()
                 .configKey(DEFAULT_MODEL_KEY)
                 .configValue(model)
@@ -119,10 +128,13 @@ public class BookMetadataAiService {
     }
 
     List<Suggestion> previewWithModel(Long id, User user, String model) {
-        return generateSuggestions(taxonomy.context(id, user), model);
+        Context context = taxonomy.context(id, user);
+        MetadataIntroduction introduction = missing(BookMetadataTaxonomyService.descriptionForModel(
+                context.book(), context.crawlerEvidence())) ? parsing.previewIntroduction(context.book()) : null;
+        return generateSuggestions(context, model, introduction);
     }
 
-    private List<Suggestion> generateSuggestions(Context context, String model) {
+    private List<Suggestion> generateSuggestions(Context context, String model, MetadataIntroduction introduction) {
         if (client == null || model.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "尚未配置元信息整理模型");
         }
@@ -131,12 +143,17 @@ public class BookMetadataAiService {
         }
         try {
             Book book = context.book();
+            String sourceDescription = BookMetadataTaxonomyService.descriptionForModel(book, context.crawlerEvidence());
+            if (introduction != null && introduction.directDescription()) {
+                sourceDescription = introduction.text();
+            }
             String input = mapper.writeValueAsString(Map.of(
                     "title", Objects.toString(book.getTitle(), ""),
                     "author", Objects.toString(book.getAuthor(), ""),
-                    "description", excerpt(book.getDescription()),
-                    "linkedSourceDescription", book.getDescription() == null || book.getDescription().isBlank()
-                            ? excerpt(BookMetadataTaxonomyService.descriptionForModel(book, context.crawlerEvidence())) : "",
+                    "description", missing(book.getDescription()) ? "" : excerpt(book.getDescription()),
+                    "linkedSourceDescription", missing(book.getDescription()) ? excerpt(sourceDescription) : "",
+                    "openingExcerpt", introduction != null && !introduction.directDescription()
+                            ? introduction.text() : "",
                     "currentCategory", context.currentCategory() == null ? "" : context.currentCategory().name(),
                     "categoryOptions", context.categoryOptions(),
                     "tagOptions", context.tagOptions()));
@@ -157,7 +174,7 @@ public class BookMetadataAiService {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型没有返回有效的整理结果");
             }
             JsonNode result = mapper.readTree(response.path("message").path("content").asText());
-            return suggestions(context, result);
+            return suggestions(context, result, introduction);
         } catch (RestClientException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "元信息整理模型暂时无法使用", ex);
         } catch (JsonProcessingException ex) {
@@ -167,10 +184,11 @@ public class BookMetadataAiService {
         }
     }
 
-    static List<Suggestion> suggestions(Context context, JsonNode result) {
-        if (result == null || !result.isObject() || result.size() != 5
+    static List<Suggestion> suggestions(Context context, JsonNode result, MetadataIntroduction introduction) {
+        if (result == null || !result.isObject() || result.size() != 6
                 || TEXT_FIELDS.stream().anyMatch(field -> !result.has(field)
                         || !result.get(field).isNull() && !result.get(field).isTextual())
+                || !(result.path("descriptionEvidence").isNull() || result.path("descriptionEvidence").isTextual())
                 || !(result.path("categoryId").isNull() || result.path("categoryId").isIntegralNumber())
                 || !(result.path("tagIds").isNull() || result.path("tagIds").isArray())) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "模型返回的整理结果格式有误");
@@ -183,12 +201,40 @@ public class BookMetadataAiService {
             addSuggestion(suggestions, "author", book.getAuthor(), result, authorEvidence);
         }
         // A truncated description is insufficient evidence for replacing the whole field.
-        if (!addMissingFromSource(suggestions, "description", book.getDescription(), context.crawlerEvidence())
-                && book.getDescription() != null && book.getDescription().length() <= 2400) {
-            addSuggestion(suggestions, "description", book.getDescription(), result, book.getDescription());
+        String original = book.getDescription();
+        if (!addMissingFromSource(suggestions, "description", original, context.crawlerEvidence())) {
+            if (missing(original)) {
+                addIntroductionSuggestion(suggestions, original, result, introduction);
+            } else if (original.length() <= 2400) {
+                addSuggestion(suggestions, "description", original, result, original);
+            }
         }
-        addTaxonomySuggestions(context, result, suggestions);
+        addTaxonomySuggestions(context, result, introduction, suggestions);
         return List.copyOf(suggestions);
+    }
+
+    private static void addIntroductionSuggestion(List<Suggestion> suggestions, String original,
+                                                  JsonNode result, MetadataIntroduction introduction) {
+        if (introduction == null) {
+            return;
+        }
+        if (introduction.directDescription()) {
+            suggestions.add(new Suggestion("description", original, introduction.text(),
+                    introduction.source() + "\n" + introduction.text()));
+            return;
+        }
+        String proposed = result.path("description").asText("").strip();
+        String quote = result.path("descriptionEvidence").asText("").strip();
+        if (proposed.length() < 40 || proposed.length() > 480 || quote.length() < 8 || quote.length() > 100
+                || !introduction.text().contains(quote)) {
+            return;
+        }
+        suggestions.add(new Suggestion("description", original, proposed,
+                "AI 生成 · " + introduction.source() + "（仅基于所给片段）\n引用：" + quote));
+    }
+
+    private static boolean missing(String value) {
+        return value == null || value.isBlank();
     }
 
     private static boolean addMissingFromSource(List<Suggestion> suggestions, String field,
@@ -209,12 +255,15 @@ public class BookMetadataAiService {
         return "采集来源：" + site + (source.title() == null ? "" : " · " + source.title()) + "\n" + value;
     }
 
-    private static void addTaxonomySuggestions(Context context, JsonNode result, List<Suggestion> suggestions) {
+    private static void addTaxonomySuggestions(Context context, JsonNode result, MetadataIntroduction introduction,
+                                               List<Suggestion> suggestions) {
         String description = BookMetadataTaxonomyService.descriptionForModel(context.book(), context.crawlerEvidence());
         String evidence = (context.book().getTitle() + "\n" + excerpt(description)).strip();
         if (context.crawlerEvidence() != null && description != null
                 && !Objects.equals(description, context.book().getDescription())) {
             evidence = describeCrawlerEvidence(context.crawlerEvidence(), excerpt(description));
+        } else if (missing(description) && introduction != null) {
+            evidence = introduction.source() + "\n" + introduction.text();
         }
         String taxonomyEvidence = evidence;
         var category = result.path("categoryId");

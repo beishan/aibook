@@ -63,6 +63,29 @@ public class TxtParserService {
         return decodeBytes(bytes);
     }
 
+    String readPrefixWithEncoding(Path filePath, int maxBytes) throws IOException {
+        try (var input = Files.newInputStream(filePath)) {
+            byte[] sample = input.readNBytes(maxBytes);
+            if (sample.length < maxBytes || input.read() == -1) {
+                return decodeBytes(sample);
+            }
+            if (sample.length >= 2 && ((sample[0] == (byte) 0xFF && sample[1] == (byte) 0xFE)
+                    || (sample[0] == (byte) 0xFE && sample[1] == (byte) 0xFF))) {
+                return decodeBytes(Arrays.copyOf(sample, sample.length & ~1));
+            }
+            var source = ByteBuffer.wrap(sample);
+            var decoded = CharBuffer.allocate(sample.length);
+            var decoder = StandardCharsets.UTF_8.newDecoder();
+            var result = decoder.decode(source, decoded, false);
+            if (!result.isError()) {
+                decoded.flip();
+                String text = decoded.toString();
+                return text.startsWith("\uFEFF") ? text.substring(1) : text;
+            }
+            return new String(sample, Charset.forName("GB18030"));
+        }
+    }
+
     /**
      * 对原始文本做段落归一化处理
      */

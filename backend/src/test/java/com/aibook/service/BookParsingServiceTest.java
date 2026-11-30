@@ -70,6 +70,45 @@ class BookParsingServiceTest {
     }
 
     @Test
+    void extractsOnlyABoundedTextOpeningAndPreservesUtf8() throws Exception {
+        Path file = tempDir.resolve("opening.txt");
+        Files.writeString(file, ("前" + "清晨的旧街还没有开市。".repeat(3000) + "后半内容"), StandardCharsets.UTF_8);
+        var book = Book.builder().format("txt").filePath(file.toString()).build();
+
+        var sample = service().previewIntroduction(book);
+
+        assertEquals("TXT 主版本正文开头", sample.source());
+        assertEquals(1200, sample.text().codePointCount(0, sample.text().length()));
+        assertTrue(sample.text().startsWith("前清晨的旧街还没有开市"));
+        assertTrue(!sample.text().contains("后半内容"));
+        assertNull(book.getDescription());
+    }
+
+    @Test
+    void readsEpubEmbeddedDescriptionWithoutReparsingBookFields() throws Exception {
+        Path file = tempDir.resolve("embedded-introduction.epub");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(file))) {
+            addEntry(zip, "META-INF/container.xml", """
+                    <container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>
+                    """);
+            addEntry(zip, "content.opf", """
+                    <package xmlns:dc="http://purl.org/dc/elements/1.1/">
+                      <metadata><dc:description>这是一段来自电子书文件的原始简介。</dc:description></metadata>
+                    </package>
+                    """);
+        }
+        var book = Book.builder().title("书库书名").format("epub").filePath(file.toString()).build();
+
+        var introduction = service().previewIntroduction(book);
+
+        assertEquals("EPUB 主版本内嵌简介", introduction.source());
+        assertEquals("这是一段来自电子书文件的原始简介。", introduction.text());
+        assertTrue(introduction.directDescription());
+        assertNull(book.getDescription());
+        assertEquals("书库书名", book.getTitle());
+    }
+
+    @Test
     void shouldNotReplaceUploadedTitleWithUuidStorageFilename() throws Exception {
         Path file = tempDir.resolve("cfe3012c-dff6-4b6e-b3bc-4af90d3fcae3.txt");
         Files.writeString(file, "第一章 开始\n正文", StandardCharsets.UTF_8);

@@ -314,6 +314,96 @@ public class BookParsingService {
         }
     }
 
+    record MetadataIntroduction(String source, String text, boolean directDescription) {}
+
+    MetadataIntroduction previewIntroduction(Book book) {
+        String format = book.getFormat();
+        if (book.getFilePath() == null || format == null) {
+            return null;
+        }
+        try {
+            Path file = Path.of(book.getFilePath());
+            if (!Files.isRegularFile(file)) {
+                return null;
+            }
+            return switch (format.toLowerCase(Locale.ROOT)) {
+                case "txt", "md" -> {
+                    String text = normalizeWhitespace(txtParserService.readPrefixWithEncoding(file, 24 * 1024));
+                    yield text.length() >= 100
+                            ? new MetadataIntroduction(format.toUpperCase(Locale.ROOT) + " 主版本正文开头",
+                                    limitByCodePoints(text, 1200), false)
+                            : null;
+                }
+                case "epub" -> epubIntroduction(file);
+                default -> null;
+            };
+        } catch (Exception ex) {
+            log.debug("Unable to read a book introduction: {}", ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private MetadataIntroduction epubIntroduction(Path file) throws Exception {
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            Document container = parsePreviewXml(zip, "META-INF/container.xml");
+            Element rootFile = (Element) container.getElementsByTagNameNS("*", "rootfile").item(0);
+            if (rootFile == null) {
+                return null;
+            }
+            String opfPath = rootFile.getAttribute("full-path");
+            Document opf = parsePreviewXml(zip, opfPath);
+            String description = normalizeDescription(text(opf, "description"));
+            if (isMeaningfulDescription(description) && description.length() <= 2400) {
+                return new MetadataIntroduction("EPUB 主版本内嵌简介", description, true);
+            }
+            var manifest = readManifest(opf);
+            NodeList spine = opf.getElementsByTagNameNS("*", "itemref");
+            for (int i = 0; i < Math.min(spine.getLength(), 12); i++) {
+                Element reference = (Element) spine.item(i);
+                ManifestItem item = manifest.get(reference.getAttribute("idref"));
+                if (item == null || "no".equalsIgnoreCase(reference.getAttribute("linear"))
+                        || containsToken(item.properties(), "nav")
+                        || !List.of("application/xhtml+xml", "text/html").contains(item.mediaType())) {
+                    continue;
+                }
+                ZipEntry entry = zip.getEntry(resolveZipPath(opfPath, item.href()));
+                if (entry == null || entry.isDirectory()) {
+                    continue;
+                }
+                try (InputStream input = zip.getInputStream(entry)) {
+                    var document = Jsoup.parse(new String(input.readNBytes(64 * 1024), StandardCharsets.UTF_8));
+                    document.select("script, style, nav").remove();
+                    String sample = document.body().text();
+                    if (sample.length() >= 100) {
+                        return new MetadataIntroduction("EPUB 主版本阅读顺序第 " + (i + 1) + " 项开头",
+                                limitByCodePoints(sample, 1200), false);
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
+    private Document parsePreviewXml(ZipFile zip, String name) throws Exception {
+        ZipEntry entry = zip.getEntry(name);
+        if (entry == null) {
+            throw new IllegalArgumentException("Missing EPUB metadata");
+        }
+        int limit = 1024 * 1024;
+        try (InputStream input = zip.getInputStream(entry)) {
+            byte[] data = input.readNBytes(limit + 1);
+            if (data.length > limit) {
+                throw new IllegalArgumentException("EPUB metadata exceeds preview size limit");
+            }
+            return parseXml(new ByteArrayInputStream(data), false);
+        }
+    }
+
+    private static String limitByCodePoints(String text, int limit) {
+        int length = Math.min(limit, text.codePointCount(0, text.length()));
+        return text.substring(0, text.offsetByCodePoints(0, length)).strip();
+    }
+
     /**
      * 读取可供客户端展示和跳转的书籍目录。
      */

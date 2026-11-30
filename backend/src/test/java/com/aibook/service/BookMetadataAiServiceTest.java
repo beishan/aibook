@@ -18,6 +18,7 @@ import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.SystemConfigRepository;
 import com.aibook.service.BookMetadataTaxonomyService.Context;
 import com.aibook.service.BookMetadataTaxonomyService.Option;
+import com.aibook.service.BookParsingService.MetadataIntroduction;
 import com.aibook.util.BookMetadataSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -39,7 +40,8 @@ class BookMetadataAiServiceTest {
     @Test
     void savedDefaultTakesPrecedenceOverDeploymentFallback() {
         var configs = mock(SystemConfigRepository.class);
-        var service = new BookMetadataAiService(mock(BookMetadataTaxonomyService.class), mapper, configs,
+        var service = new BookMetadataAiService(mock(BookMetadataTaxonomyService.class),
+                mock(BookParsingService.class), mapper, configs,
                 "http://ollama:11434", "deployment-default");
 
         when(configs.findById(BookMetadataAiService.DEFAULT_MODEL_KEY)).thenReturn(Optional.empty());
@@ -74,10 +76,10 @@ class BookMetadataAiServiceTest {
                 .build();
 
         var result = mapper.readTree("""
-                {"title":"山海志 第二卷","author":"不存在的作者","description":"替换简介","categoryId":null,"tagIds":null}
+                {"title":"山海志 第二卷","author":"不存在的作者","description":"替换简介","descriptionEvidence":null,"categoryId":null,"tagIds":null}
                 """);
 
-        assertThat(BookMetadataAiService.suggestions(new Context(book, null, List.of(), List.of(), List.of()), result)).containsExactly(
+        assertThat(BookMetadataAiService.suggestions(new Context(book, null, List.of(), List.of(), List.of()), result, null)).containsExactly(
                 new BookMetadataAiService.Suggestion(
                         "title", "山海志 第二卷 - 下载站", "山海志 第二卷", "山海志 第二卷 - 下载站"));
     }
@@ -86,11 +88,11 @@ class BookMetadataAiServiceTest {
     void rejectsMalformedFieldType() throws Exception {
         Book book = Book.builder().title("山海志").build();
         var result = mapper.readTree("""
-                {"title":42,"author":null,"description":null,"categoryId":null,"tagIds":null}
+                {"title":42,"author":null,"description":null,"descriptionEvidence":null,"categoryId":null,"tagIds":null}
                 """);
 
         assertThatExceptionOfType(ResponseStatusException.class)
-                .isThrownBy(() -> BookMetadataAiService.suggestions(new Context(book, null, List.of(), List.of(), List.of()), result))
+                .isThrownBy(() -> BookMetadataAiService.suggestions(new Context(book, null, List.of(), List.of(), List.of()), result, null))
                 .satisfies(error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY));
     }
 
@@ -108,15 +110,38 @@ class BookMetadataAiServiceTest {
         var taxonomy = new BookMetadataTaxonomyService(
                 books, mock(CategoryRepository.class), mock(TagRepository.class), repository);
         var result = mapper.readTree("""
-                {"title":null,"author":"猜测的作者","description":"编造简介","categoryId":null,"tagIds":null}
+                {"title":null,"author":"猜测的作者","description":"编造简介","descriptionEvidence":null,"categoryId":null,"tagIds":null}
                 """);
 
-        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result)).containsExactly(
+        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result, null)).containsExactly(
                 new BookMetadataAiService.Suggestion("author", null, "真实作者", "采集来源：测试采集站 · 星际旅行\n真实作者"),
                 new BookMetadataAiService.Suggestion("description", null, "原始介绍", "采集来源：测试采集站 · 星际旅行\n原始介绍"));
 
         when(repository.findTop2ByLibraryBookAndSiteUserOrderByIdAsc(book, user)).thenReturn(List.of(source, source));
-        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result)).isEmpty();
+        assertThat(BookMetadataAiService.suggestions(taxonomy.context(5L, user), result, null)).isEmpty();
+    }
+
+    @Test
+    void draftIntroductionRequiresAnExactQuoteFromTheBoundedSource() throws Exception {
+        var book = Book.builder().title("旧城小说").build();
+        var context = new Context(book, null, List.of(), List.of(), List.of());
+        var source = new MetadataIntroduction("TXT 主版本正文开头",
+                "清晨的旧街还没有开市，店主把木门打开，准备新一天的工作。", false);
+        var output = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree("""
+                {"title":null,"author":null,
+                 "description":"故事片段从清晨的旧街开始，描绘店主推开木门、准备开市的过程，带读者进入街坊日常生活的开端。",
+                 "descriptionEvidence":"清晨的旧街还没有开市","categoryId":null,"tagIds":null}
+                """);
+
+        assertThat(BookMetadataAiService.suggestions(context, output, source)).singleElement()
+                .satisfies(suggestion -> assertThat(suggestion.evidence())
+                        .contains("AI 生成", "TXT 主版本正文开头", "清晨的旧街还没有开市"));
+
+        output.put("descriptionEvidence", "书里从未出现的虚构引用");
+        assertThat(BookMetadataAiService.suggestions(context, output, source)).isEmpty();
+        var direct = new MetadataIntroduction("EPUB 主版本内嵌简介", "出版社提供的原始简介文本。", true);
+        assertThat(BookMetadataAiService.suggestions(context, output, direct)).singleElement()
+                .satisfies(suggestion -> assertThat(suggestion.proposed()).isEqualTo(direct.text()));
     }
 
     @Test
@@ -125,17 +150,17 @@ class BookMetadataAiServiceTest {
         var context = new Context(book, new Option(1L, "文学"), List.of(new Option(2L, "宇宙")),
                 List.of(new Option(5L, "科幻")), List.of(new Option(2L, "宇宙"), new Option(6L, "冒险")));
         var result = mapper.readTree("""
-                {"title":null,"author":null,"description":null,"categoryId":5,"tagIds":[2,6,6,999]}
+                {"title":null,"author":null,"description":null,"descriptionEvidence":null,"categoryId":5,"tagIds":[2,6,6,999]}
                 """);
 
-        assertThat(BookMetadataAiService.suggestions(context, result)).containsExactly(
+        assertThat(BookMetadataAiService.suggestions(context, result, null)).containsExactly(
                 new BookMetadataAiService.Suggestion("category", "1", "5", "星际旅行", "文学", "科幻"),
                 new BookMetadataAiService.Suggestion("tags", "2", "6", "星际旅行", "宇宙", "新增：冒险"));
 
         result = mapper.readTree("""
-                {"title":null,"author":null,"description":null,"categoryId":999,"tagIds":[999]}
+                {"title":null,"author":null,"description":null,"descriptionEvidence":null,"categoryId":999,"tagIds":[999]}
                 """);
-        assertThat(BookMetadataAiService.suggestions(context, result)).isEmpty();
+        assertThat(BookMetadataAiService.suggestions(context, result, null)).isEmpty();
     }
 
     @Test
