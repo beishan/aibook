@@ -51,7 +51,7 @@ class AiModelManagementServiceTest {
         when(response.body()).thenReturn(stream);
         when(client.send(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
                 .thenReturn(response);
-        var service = new AiModelManagementService(new ObjectMapper(), metadata, configs,
+        var service = new AiModelManagementService(new ObjectMapper().findAndRegisterModules(), metadata, configs,
                 "http://ollama:11434", client);
 
         try {
@@ -61,6 +61,8 @@ class AiModelManagementServiceTest {
             assertThat(closed.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(cancelled.state()).isEqualTo("cancelled");
             assertThat(service.cancel("qwen")).isEqualTo(cancelled);
+            service.start("gemma");
+            assertThat(service.overview().downloadHistory()).contains(cancelled);
         } finally {
             service.close();
         }
@@ -68,12 +70,14 @@ class AiModelManagementServiceTest {
 
     @Test
     void restartTurnsRunningDownloadIntoRetryableInterruption() throws Exception {
-        var mapper = new ObjectMapper();
+        var mapper = new ObjectMapper().findAndRegisterModules();
         var config = mock(SystemConfigRepository.class);
         String key = AiModelManagementService.DOWNLOAD_STATE_KEY;
-        var running = new AiModelManagementService.Download("qwen", "running", "正在下载", 40, 100);
+        String legacy = """
+                {"modelId":"qwen","state":"running","message":"正在下载","completed":40,"total":100}
+                """;
         when(config.findById(key)).thenReturn(Optional.of(SystemConfig.builder()
-                .configKey(key).configValue(mapper.writeValueAsString(running)).build()));
+                .configKey(key).configValue(legacy).build()));
         var service = new AiModelManagementService(mapper, mock(BookMetadataAiService.class), config, "");
 
         try {
@@ -86,8 +90,11 @@ class AiModelManagementServiceTest {
 
             var saved = ArgumentCaptor.forClass(SystemConfig.class);
             verify(config).save(saved.capture());
-            assertThat(mapper.readValue(saved.getValue().getConfigValue(), AiModelManagementService.Download.class))
-                    .isEqualTo(restored);
+            var journal = mapper.readValue(
+                    saved.getValue().getConfigValue(), AiModelManagementService.DownloadJournal.class);
+            assertThat(journal.current()).isEqualTo(restored);
+            assertThat(restored.finishedAt()).isNotNull();
+            assertThat(service.overview().downloadHistory()).containsExactly(restored);
         } finally {
             service.close();
         }

@@ -50,6 +50,18 @@
         </div>
       </li>
     </ul>
+    <section v-if="overview?.downloadHistory?.length" class="download-history">
+      <h3>下载历史</h3>
+      <ol class="models">
+        <li v-for="(entry, index) in overview.downloadHistory" :key="index">
+          <div class="model-info">
+            <strong>{{ overview.catalog.find(model => model.id === entry.modelId)?.name ?? entry.modelId }}</strong>
+            <span>{{ entry.message }}</span>
+          </div>
+          <time v-if="entry.finishedAt" :datetime="entry.finishedAt">{{ formatTime(entry.finishedAt) }}</time>
+        </li>
+      </ol>
+    </section>
   </section>
 </template>
 
@@ -64,6 +76,7 @@ interface Download {
   message: string
   completed: number
   total: number
+  finishedAt: string | null
 }
 
 interface Overview {
@@ -73,6 +86,7 @@ interface Overview {
   installed: string[]
   download: Download | null
   defaultMetadataModel: string
+  downloadHistory: Download[]
 }
 
 const overview = ref<Overview>()
@@ -85,6 +99,10 @@ const cancelling = ref('')
 const abort = new AbortController()
 const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+}
 
 function installed(name: string) {
   return overview.value?.installed.some(model => model.toLowerCase() === name.toLowerCase())
@@ -142,7 +160,10 @@ async function cancel(id: string) {
   error.value = ''
   try {
     const { data } = await api.post<Download>(`/api/ai-models/${id}/download/cancel`, null, options)
-    if (overview.value) overview.value.download = data
+    if (overview.value) {
+      overview.value.download = data
+      overview.value.downloadHistory = [data, ...overview.value.downloadHistory].slice(0, 20)
+    }
   } catch (cause) {
     if (!abort.signal.aborted) {
       error.value = (isAxiosError(cause) && cause.response?.data?.message) || '无法取消下载。'

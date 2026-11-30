@@ -17,6 +17,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -34,7 +36,16 @@ import org.springframework.web.server.ResponseStatusException;
 public class AiModelManagementService {
     public record Model(String id, String name, String purpose, String ollamaName, boolean supportsMetadata) {}
 
-    public record Download(String modelId, String state, String message, long completed, long total) {}
+    public record Download(String modelId, String state, String message, long completed, long total,
+                           Instant startedAt, Instant finishedAt) {
+        Download withStatus(String state, String message, Instant finishedAt) {
+            return new Download(modelId, state, message, completed, total, startedAt, finishedAt);
+        }
+    }
+
+    record DownloadJournal(Download current, List<Download> previous) {}
+
+    private static final int HISTORY_LIMIT = 20;
 
     static final String DOWNLOAD_STATE_KEY = "ai.models.last-download";
     private static final long PROGRESS_INTERVAL_NANOS = Duration.ofSeconds(5).toNanos();
@@ -53,7 +64,7 @@ public class AiModelManagementService {
     private final String baseUrl;
     private final HttpClient client;
     private final ExecutorService downloads = Executors.newSingleThreadExecutor();
-    private volatile Download current;
+    private volatile DownloadJournal journal = new DownloadJournal(null, List.of());
     private ActiveDownload active;
 
     private static final class ActiveDownload {
@@ -88,13 +99,14 @@ public class AiModelManagementService {
     void restoreDownload() {
         configs.findById(DOWNLOAD_STATE_KEY).map(SystemConfig::getConfigValue).ifPresent(value -> {
             try {
-                Download restored = mapper.readValue(value, Download.class);
+                JsonNode saved = mapper.readTree(value);
+                journal = saved.has("previous")
+                        ? mapper.treeToValue(saved, DownloadJournal.class)
+                        : new DownloadJournal(mapper.treeToValue(saved, Download.class), List.of());
+                Download restored = journal.current();
                 if (restored != null && "running".equals(restored.state())) {
-                    publish(new Download(restored.modelId(), "interrupted",
-                            "上次下载已中断，可重新请求 Ollama 下载",
-                            restored.completed(), restored.total()), true);
-                } else {
-                    current = restored;
+                    publish(restored.withStatus("interrupted",
+                            "上次下载已中断，可重新请求 Ollama 下载", Instant.now()), true);
                 }
             } catch (JsonProcessingException ex) {
                 log.warn("Unable to read saved AI model download state");
@@ -102,12 +114,12 @@ public class AiModelManagementService {
         });
     }
 
-    private void saveDownload(Download download) {
+    private void saveDownload(DownloadJournal snapshot) {
         try {
             configs.save(SystemConfig.builder()
                     .configKey(DOWNLOAD_STATE_KEY)
-                    .configValue(mapper.writeValueAsString(download))
-                    .description("最近一次 AI 模型下载任务")
+                    .configValue(mapper.writeValueAsString(snapshot))
+                    .description("AI 模型下载状态与历史")
                     .build());
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Unable to encode AI model download state", ex);
@@ -115,23 +127,26 @@ public class AiModelManagementService {
     }
 
     private void publish(Download download, boolean persist) {
+        var snapshot = new DownloadJournal(download, journal.previous());
         if (persist) {
             try {
-                saveDownload(download);
+                saveDownload(snapshot);
             } catch (RuntimeException ex) {
                 log.warn("Unable to save AI model download state: {}", ex.getClass().getSimpleName());
             }
         }
-        current = download;
+        journal = snapshot;
     }
 
     public record Overview(boolean configured, boolean reachable, List<Model> catalog,
-                           List<String> installed, Download download, String defaultMetadataModel) {}
+                           List<String> installed, Download download, String defaultMetadataModel,
+                           List<Download> downloadHistory) {}
 
     public Overview overview() {
         String defaultModel = metadataAi.defaultModel();
+        DownloadJournal snapshot = journal;
         if (baseUrl.isBlank()) {
-            return new Overview(false, false, CATALOG, List.of(), current, defaultModel);
+            return new Overview(false, false, CATALOG, List.of(), snapshot.current(), defaultModel, history(snapshot));
         }
         try {
             var request = HttpRequest.newBuilder(uri("/api/tags"))
@@ -140,15 +155,24 @@ public class AiModelManagementService {
                     .build();
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
+                return new Overview(true, false, CATALOG, List.of(), snapshot.current(), defaultModel, history(snapshot));
             }
-            return new Overview(true, true, CATALOG, installedNames(mapper.readTree(response.body())), current, defaultModel);
+            return new Overview(true, true, CATALOG, installedNames(mapper.readTree(response.body())), snapshot.current(), defaultModel, history(snapshot));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
+            return new Overview(true, false, CATALOG, List.of(), snapshot.current(), defaultModel, history(snapshot));
         } catch (Exception ex) {
-            return new Overview(true, false, CATALOG, List.of(), current, defaultModel);
+            return new Overview(true, false, CATALOG, List.of(), snapshot.current(), defaultModel, history(snapshot));
         }
+    }
+
+    private static List<Download> history(DownloadJournal snapshot) {
+        var history = new ArrayList<Download>();
+        if (snapshot.current() != null && !"running".equals(snapshot.current().state())) {
+            history.add(snapshot.current());
+        }
+        history.addAll(snapshot.previous());
+        return history.stream().limit(HISTORY_LIMIT).toList();
     }
 
     private List<String> installedNames(JsonNode payload) {
@@ -166,15 +190,17 @@ public class AiModelManagementService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "尚未配置 Ollama 服务地址");
         }
         Model model = catalogModel(id);
+        Download current = journal.current();
         if (current != null && current.state().equals("running")) {
             if (current.modelId().equals(id)) {
                 return current;
             }
             throw new ResponseStatusException(HttpStatus.CONFLICT, "已有模型正在下载");
         }
-        Download queued = new Download(id, "running", "等待下载", 0, 0);
-        saveDownload(queued);
-        current = queued;
+        var queued = new Download(id, "running", "等待下载", 0, 0, Instant.now(), null);
+        var snapshot = new DownloadJournal(queued, history(journal));
+        saveDownload(snapshot);
+        journal = snapshot;
         var run = new ActiveDownload();
         active = run;
         run.future = downloads.submit(() -> pull(model, run));
@@ -185,6 +211,7 @@ public class AiModelManagementService {
         ActiveDownload cancelled;
         Download result;
         synchronized (this) {
+            Download current = journal.current();
             if (current == null || !current.modelId().equals(id)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "该模型没有正在下载的任务");
             }
@@ -194,12 +221,12 @@ public class AiModelManagementService {
             if (active == null || !"running".equals(current.state())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "该模型下载已结束");
             }
-            result = new Download(id, "cancelled", "已取消本次下载请求",
-                    current.completed(), current.total());
-            saveDownload(result);
+            result = current.withStatus("cancelled", "已取消本次下载请求", Instant.now());
+            var snapshot = new DownloadJournal(result, journal.previous());
+            saveDownload(snapshot);
             cancelled = active;
             active = null;
-            current = result;
+            journal = snapshot;
         }
         cancelled.future.cancel(true);
         closeStream(cancelled.stream);
@@ -214,17 +241,20 @@ public class AiModelManagementService {
         return true;
     }
 
-    private synchronized boolean publishProgress(ActiveDownload run, Download progress, boolean persist) {
+    private synchronized boolean publishProgress(
+            ActiveDownload run, String message, long completed, long total, boolean persist) {
         if (active != run) {
             return false;
         }
-        publish(progress, persist);
+        Download current = journal.current();
+        publish(new Download(current.modelId(), "running", message, completed, total,
+                current.startedAt(), null), persist);
         return true;
     }
 
-    private synchronized void finish(ActiveDownload run, Model model, String state, String message) {
+    private synchronized void finish(ActiveDownload run, String state, String message) {
         if (active == run) {
-            publish(new Download(model.id(), state, message, current.completed(), current.total()), true);
+            publish(journal.current().withStatus(state, message, Instant.now()), true);
             active = null;
         }
     }
@@ -276,39 +306,38 @@ public class AiModelManagementService {
                     return;
                 }
                 if (response.statusCode() != 200) {
-                    finish(run, model, "failed", "Ollama 拒绝了下载请求");
+                    finish(run, "failed", "Ollama 拒绝了下载请求");
                     return;
                 }
                 long lastPersistedAt = System.nanoTime();
                 for (String line; (line = reader.readLine()) != null; ) {
                     JsonNode event = mapper.readTree(line);
                     if (event.hasNonNull("error")) {
-                        finish(run, model, "failed", "模型下载失败，请检查 Ollama 下载日志和代理设置");
+                        finish(run, "failed", "模型下载失败，请检查 Ollama 下载日志和代理设置");
                         return;
                     }
                     String status = event.path("status").asText();
                     if ("success".equals(status)) {
-                        finish(run, model, "completed", "下载完成");
+                        finish(run, "completed", "下载完成");
                         return;
                     }
                     long now = System.nanoTime();
                     boolean checkpoint = now - lastPersistedAt >= PROGRESS_INTERVAL_NANOS;
-                    var progress = new Download(model.id(), "running", progressMessage(status),
-                            event.path("completed").asLong(), event.path("total").asLong());
-                    if (!publishProgress(run, progress, checkpoint)) {
+                    if (!publishProgress(run, progressMessage(status),
+                            event.path("completed").asLong(), event.path("total").asLong(), checkpoint)) {
                         return;
                     }
                     if (checkpoint) {
                         lastPersistedAt = now;
                     }
                 }
-                finish(run, model, "failed", "下载连接已中断，可再次尝试");
+                finish(run, "failed", "下载连接已中断，可再次尝试");
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            finish(run, model, "failed", "下载任务已中断");
+            finish(run, "failed", "下载任务已中断");
         } catch (Exception ex) {
-            finish(run, model, "failed", "无法下载模型，请检查 Ollama 的服务状态、网络和磁盘空间");
+            finish(run, "failed", "无法下载模型，请检查 Ollama 的服务状态、网络和磁盘空间");
         }
     }
 
