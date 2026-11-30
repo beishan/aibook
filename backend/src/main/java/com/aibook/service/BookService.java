@@ -16,11 +16,15 @@ import com.aibook.repository.BookRepository;
 import com.aibook.repository.BookmarkRepository;
 import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.RewriteProjectRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -45,6 +49,9 @@ public class BookService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.aibook.library.LibraryLifecycle libraryLifecycle;
 
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private final BookRepository bookRepository;
     private final ReadingProgressRepository readingProgressRepository;
@@ -84,6 +91,15 @@ public class BookService {
             Long categoryId, boolean includeChildren, Long tagId, String sourceType,
             String sourceSiteName, Pageable pageable, java.time.LocalDate addedFrom,
             java.time.LocalDate addedTo, Long excludeLibraryId) {
+        var specification = libraryBookSpecification(user, keyword, format, status, categoryId,
+                includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+        return bookRepository.findAll(specification, pageable).map(this::convertToDTO);
+    }
+
+    public Specification<Book> libraryBookSpecification(User user, String keyword, String format, String status,
+            Long categoryId, boolean includeChildren, Long tagId, String sourceType,
+            String sourceSiteName, java.time.LocalDate addedFrom, java.time.LocalDate addedTo,
+            Long excludeLibraryId) {
         if (excludeLibraryId != null && bookRepository.countOwnedLibrary(excludeLibraryId, user.getId()) != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "图书馆不存在或无权访问");
         }
@@ -104,7 +120,7 @@ public class BookService {
                     : List.of(categoryId);
         }
         List<Long> ownedCategoryIds = categoryIds;
-        Specification<Book> specification = (root, query, cb) -> {
+        return (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             predicates.add(cb.equal(root.get("user"), user));
             predicates.add(cb.isNull(root.get("deletedAt")));
@@ -160,7 +176,28 @@ public class BookService {
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
-        return bookRepository.findAll(specification, pageable).map(this::convertToDTO);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Long> findLibraryBookIds(Specification<Book> specification, int limit, Sort sort) {
+        if (sort.isSorted()) {
+            return bookRepository.findAll(specification, PageRequest.of(0, limit, sort))
+                    .getContent().stream().map(Book::getId).toList();
+        }
+        var builder = entityManager.getCriteriaBuilder();
+        var query = builder.createQuery(Long.class);
+        var root = query.from(Book.class);
+        query.select(root.get("id")).where(specification.toPredicate(root, query, builder));
+        return entityManager.createQuery(query).setMaxResults(limit).getResultList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BookDTO> findLibraryBooksByIds(Specification<Book> specification, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return bookRepository.findAll(specification.and((root, query, cb) -> root.get("id").in(ids)))
+                .stream().map(this::convertToDTO).toList();
     }
 
     private <E extends Enum<E>> E parseFilterEnum(String value, Class<E> type, String label) {

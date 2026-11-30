@@ -70,7 +70,7 @@
             v-model="searchKeyword"
             type="text"
             class="input"
-            placeholder="搜索书名、作者、ISBN..."
+            :placeholder="semanticSearchAvailable ? '搜索书名、作者、ISBN 或主题' : '搜索书名、作者、ISBN...'"
             @keyup.enter="handleSearch"
           />
         </div>
@@ -168,10 +168,25 @@
           <el-option label="最近更新" value="updatedAt" />
         </el-select>
         <div class="filter-actions">
-          <button class="btn" @click="handleSearch">搜索</button>
+          <button class="btn" @click="handleSearch">关键词搜索</button>
+          <button
+            v-if="semanticSearchAvailable"
+            class="btn"
+            type="button"
+            :disabled="!searchKeyword.trim()"
+            @click="handleSemanticSearch"
+          >
+            综合搜索
+          </button>
           <button class="btn btn-text" @click="resetFilters">重置</button>
         </div>
       </div>
+      <p v-if="searchResultMode === 'hybrid'" class="search-mode-status" role="status">
+        综合搜索结果按相关度排列。
+      </p>
+      <p v-else-if="searchResultMode === 'keyword-fallback'" class="search-mode-status" role="status">
+        当前使用关键词结果，语义索引暂不可用或没有可用候选。
+      </p>
     </div>
 
     <!-- 视图切换 -->
@@ -786,6 +801,9 @@ const pageSize = computed<LibraryPageSize>({
 })
 
 const searchKeyword = ref('')
+const semanticSearchAvailable = ref(false)
+const semanticSearch = ref(false)
+const searchResultMode = ref<'hybrid' | 'keyword-fallback' | ''>('')
 const filterSource = ref('')
 const sourceSites = ref<string[]>([])
 
@@ -1014,10 +1032,13 @@ const prepareBookCovers = async (books: Book[]) => {
 const loadBooks = async () => {
   const sequence = ++loadBooksSequence
   coversPreparing.value = true
+  searchResultMode.value = ''
   try {
     const siteSource = filterSource.value.startsWith('site:')
+    const useSemantic = semanticSearch.value && !!searchKeyword.value.trim()
     const data = await bookStore.fetchBooks(currentPage.value - 1, pageSize.value, sortBy.value, 'desc', {
       keyword: searchKeyword.value.trim() || undefined,
+      semantic: useSemantic || undefined,
       format: filterFormat.value || undefined,
       status: filterStatus.value || undefined,
       categoryId: filterCategoryId.value ? Number(filterCategoryId.value) : undefined,
@@ -1027,6 +1048,9 @@ const loadBooks = async () => {
       sourceSiteName: siteSource ? filterSource.value.slice(5) : undefined,
     })
     if (sequence !== loadBooksSequence) return
+    if (useSemantic) {
+      searchResultMode.value = data.appliedSearchMode === 'hybrid' ? 'hybrid' : 'keyword-fallback'
+    }
     await prepareBookCovers(data.content)
   } finally {
     if (sequence === loadBooksSequence) coversPreparing.value = false
@@ -1034,6 +1058,13 @@ const loadBooks = async () => {
 }
 
 const handleSearch = () => {
+  semanticSearch.value = false
+  currentPage.value = 1
+  loadBooks()
+}
+
+const handleSemanticSearch = () => {
+  semanticSearch.value = true
   currentPage.value = 1
   loadBooks()
 }
@@ -1045,6 +1076,7 @@ const handleFilterChange = (_type: 'format' | 'status' | 'category' | 'tag' | 's
 }
 
 const resetFilters = () => {
+  semanticSearch.value = false
   filterSource.value = ''
   searchKeyword.value = ''
   filterFormat.value = ''
@@ -1491,6 +1523,13 @@ watch(
 )
 
 onMounted(async () => {
+  void api.get<{ available: boolean }>('/api/books/semantic-search/status', {
+    headers: { 'X-Suppress-Error-Toast': 'true' },
+  }).then(({ data }) => {
+    semanticSearchAvailable.value = data.available
+  }).catch(() => {
+    semanticSearchAvailable.value = false
+  })
   await preferencesStore.hydrate()
   categoryStore.refresh()
   tagStore.fetchTags()
@@ -1501,6 +1540,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.search-mode-status {
+  margin: var(--spacing-sm) 0 0;
+}
+
 .books-view {
   width: 100%;
   max-width: none;

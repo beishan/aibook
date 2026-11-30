@@ -52,6 +52,7 @@ interface BookPage {
   totalPages: number
   number: number
   size: number
+  appliedSearchMode?: 'hybrid' | 'keyword'
 }
 
 export interface BookVersionRebuildTask {
@@ -81,6 +82,7 @@ export const useBookStore = defineStore('book', () => {
   const currentPage = ref(0)
   const pageSize = ref(10)
   const trashCount = ref(0)
+  let bookListRequest = 0
 
   // 获取书籍列表
   async function fetchBooks(
@@ -95,23 +97,31 @@ export const useBookStore = defineStore('book', () => {
       includeChildren?: boolean
       tagId?: number
       keyword?: string
+      semantic?: boolean
       sourceType?: Book['sourceType']
       sourceSiteName?: string
     } = {},
   ) {
+    const request = ++bookListRequest
     loading.value = true
     try {
       const response = await api.get('/api/books', {
         params: { page, size, sortBy, sortDir, ...filters },
+        timeout: filters.semantic ? 40000 : undefined,
       })
-      const data: BookPage = response.data
-      books.value = data.content
-      totalElements.value = data.totalElements
-      currentPage.value = data.number
-      pageSize.value = data.size
+      const data: BookPage = {
+        ...response.data,
+        appliedSearchMode: response.headers['x-book-search-mode'],
+      }
+      if (request === bookListRequest) {
+        books.value = data.content
+        totalElements.value = data.totalElements
+        currentPage.value = data.number
+        pageSize.value = data.size
+      }
       return data
     } finally {
-      loading.value = false
+      if (request === bookListRequest) loading.value = false
     }
   }
 

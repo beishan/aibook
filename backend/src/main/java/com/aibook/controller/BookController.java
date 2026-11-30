@@ -19,6 +19,7 @@ import com.aibook.service.BookCoverService;
 import com.aibook.service.BookHtmlSanitizer;
 import com.aibook.service.BookParsingService;
 import com.aibook.service.BookService;
+import com.aibook.service.BookHybridSearchService;
 import com.aibook.service.BookComparisonService;
 import com.aibook.service.BookSimilarityScanService;
 import com.aibook.service.BookVersionRebuildTaskService;
@@ -69,11 +70,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/books")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
+@CrossOrigin(origins = "*", exposedHeaders = "X-Book-Search-Mode")
 @Slf4j
 public class BookController {
 
     private final BookService bookService;
+    private final BookHybridSearchService hybridSearch;
     private final UserService userService;
     private final MetadataScrapingService metadataScrapingService;
     private final CoverDownloadService coverDownloadService;
@@ -107,6 +109,7 @@ public class BookController {
             @RequestParam(defaultValue = "false") boolean includeChildren,
             @RequestParam(required = false) Long tagId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "false") boolean semantic,
             @RequestParam(required = false) String sourceType,
             @RequestParam(required = false) String sourceSiteName,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso =
@@ -120,10 +123,25 @@ public class BookController {
         Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
         PageRequest pageRequest = PageRequest.of(page, size, sort);
 
+        if (semantic && keyword != null && !keyword.isBlank() && hybridSearch.available()) {
+            var eligible = bookService.libraryBookSpecification(user, null, format, status, categoryId,
+                    includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+            var lexical = bookService.libraryBookSpecification(user, keyword, format, status, categoryId,
+                    includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+            var result = hybridSearch.search(keyword, eligible, lexical, pageRequest);
+            if (result.isPresent()) {
+                return ResponseEntity.ok().header("X-Book-Search-Mode", "hybrid").body(result.get());
+            }
+        }
+
         Page<BookDTO> books = bookService.filterBooks(user, keyword, format, status, categoryId,
                 includeChildren, tagId, sourceType, sourceSiteName, pageRequest, addedFrom, addedTo, excludeLibraryId);
+        return ResponseEntity.ok().header("X-Book-Search-Mode", "keyword").body(books);
+    }
 
-        return ResponseEntity.ok(books);
+    @GetMapping("/semantic-search/status")
+    public Map<String, Boolean> semanticSearchStatus() {
+        return Map.of("available", hybridSearch.available());
     }
 
     @GetMapping("/source-sites")

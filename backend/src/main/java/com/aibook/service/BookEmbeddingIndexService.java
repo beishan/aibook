@@ -69,6 +69,10 @@ public class BookEmbeddingIndexService {
         return new Status(enabled, true, embeddings.configured(), running.get(), total, indexed, lastError);
     }
 
+    boolean searchAvailable() {
+        return enabled && embeddings.configured() && schemaReady();
+    }
+
     private boolean schemaReady() {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT to_regclass('book_search_embeddings') IS NOT NULL
