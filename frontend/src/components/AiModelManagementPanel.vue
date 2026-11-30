@@ -25,7 +25,7 @@
           :disabled="!overview.reachable || loading || !!starting || overview.download?.state === 'running'"
           @click="start(model.id)"
         >
-          {{ overview.download?.modelId === model.id && overview.download.state === 'failed' ? '重试' : '下载' }}
+          {{ isRetry(model.id) ? '重试' : '下载' }}
         </el-button>
         <el-button
           v-else-if="model.supportsMetadata && !isDefault(model.ollamaName)"
@@ -79,6 +79,11 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined
 
 function installed(name: string) {
   return overview.value?.installed.some(model => model.toLowerCase() === name.toLowerCase())
+}
+
+function isRetry(id: string) {
+  const download = overview.value?.download
+  return download?.modelId === id && ['failed', 'interrupted'].includes(download.state)
 }
 
 function isDefault(name: string) {

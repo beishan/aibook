@@ -43,7 +43,7 @@ class BookMetadataAiServiceTest {
     @Test
     void embeddingModelCannotBeActivatedForMetadata() {
         var metadata = mock(BookMetadataAiService.class);
-        var service = new AiModelManagementService(mapper, metadata, "");
+        var service = new AiModelManagementService(mapper, metadata, mock(SystemConfigRepository.class), "");
         try {
             assertThatExceptionOfType(ResponseStatusException.class)
                     .isThrownBy(() -> service.activateMetadataModel("embedding"))

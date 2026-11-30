@@ -1,7 +1,11 @@
 package com.aibook.service;
 
+import com.aibook.model.entity.SystemConfig;
+import com.aibook.repository.SystemConfigRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -15,16 +19,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@Slf4j
 public class AiModelManagementService {
     public record Model(String id, String name, String purpose, String ollamaName, boolean supportsMetadata) {}
 
     public record Download(String modelId, String state, String message, long completed, long total) {}
+
+    static final String DOWNLOAD_STATE_KEY = "ai.models.last-download";
+    private static final long PROGRESS_INTERVAL_NANOS = Duration.ofSeconds(5).toNanos();
 
     private static final List<Model> CATALOG = List.of(
             new Model("qwen", "Huihui Qwen3 4B Abliterated", "元信息整理",
@@ -36,6 +45,7 @@ public class AiModelManagementService {
 
     private final ObjectMapper mapper;
     private final BookMetadataAiService metadataAi;
+    private final SystemConfigRepository configs;
     private final String baseUrl;
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -46,10 +56,53 @@ public class AiModelManagementService {
     public AiModelManagementService(
             ObjectMapper mapper,
             BookMetadataAiService metadataAi,
+            SystemConfigRepository configs,
             @Value("${aibook.metadata-ai.base-url:}") String baseUrl) {
         this.mapper = mapper;
         this.metadataAi = metadataAi;
+        this.configs = configs;
         this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
+    }
+
+    @PostConstruct
+    void restoreDownload() {
+        configs.findById(DOWNLOAD_STATE_KEY).map(SystemConfig::getConfigValue).ifPresent(value -> {
+            try {
+                Download restored = mapper.readValue(value, Download.class);
+                if (restored != null && "running".equals(restored.state())) {
+                    publish(new Download(restored.modelId(), "interrupted",
+                            "上次下载已中断，可重新请求 Ollama 下载",
+                            restored.completed(), restored.total()), true);
+                } else {
+                    current = restored;
+                }
+            } catch (JsonProcessingException ex) {
+                log.warn("Unable to read saved AI model download state");
+            }
+        });
+    }
+
+    private void saveDownload(Download download) {
+        try {
+            configs.save(SystemConfig.builder()
+                    .configKey(DOWNLOAD_STATE_KEY)
+                    .configValue(mapper.writeValueAsString(download))
+                    .description("最近一次 AI 模型下载任务")
+                    .build());
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Unable to encode AI model download state", ex);
+        }
+    }
+
+    private void publish(Download download, boolean persist) {
+        if (persist) {
+            try {
+                saveDownload(download);
+            } catch (RuntimeException ex) {
+                log.warn("Unable to save AI model download state: {}", ex.getClass().getSimpleName());
+            }
+        }
+        current = download;
     }
 
     public record Overview(boolean configured, boolean reachable, List<Model> catalog,
@@ -100,6 +153,7 @@ public class AiModelManagementService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "已有模型正在下载");
         }
         Download queued = new Download(id, "running", "等待下载", 0, 0);
+        saveDownload(queued);
         current = queued;
         downloads.submit(() -> pull(model));
         return queued;
@@ -142,6 +196,7 @@ public class AiModelManagementService {
                     fail(model, "Ollama 拒绝了下载请求");
                     return;
                 }
+                long lastPersistedAt = System.nanoTime();
                 for (String line; (line = reader.readLine()) != null; ) {
                     JsonNode event = mapper.readTree(line);
                     if (event.hasNonNull("error")) {
@@ -150,11 +205,16 @@ public class AiModelManagementService {
                     }
                     String status = event.path("status").asText();
                     if ("success".equals(status)) {
-                        current = new Download(model.id(), "completed", "下载完成", 0, 0);
+                        publish(new Download(model.id(), "completed", "下载完成", 0, 0), true);
                         return;
                     }
-                    current = new Download(model.id(), "running", progressMessage(status),
-                            event.path("completed").asLong(), event.path("total").asLong());
+                    long now = System.nanoTime();
+                    boolean checkpoint = now - lastPersistedAt >= PROGRESS_INTERVAL_NANOS;
+                    publish(new Download(model.id(), "running", progressMessage(status),
+                            event.path("completed").asLong(), event.path("total").asLong()), checkpoint);
+                    if (checkpoint) {
+                        lastPersistedAt = now;
+                    }
                 }
                 fail(model, "下载连接已中断，可再次尝试");
             }
@@ -179,7 +239,9 @@ public class AiModelManagementService {
     }
 
     private void fail(Model model, String message) {
-        current = new Download(model.id(), "failed", message, 0, 0);
+        Download previous = current;
+        publish(new Download(model.id(), "failed", message,
+                previous.completed(), previous.total()), true);
     }
 
     private URI uri(String path) {
