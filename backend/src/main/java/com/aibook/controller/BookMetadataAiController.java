@@ -3,6 +3,7 @@ package com.aibook.controller;
 import com.aibook.dto.BookDTO;
 import com.aibook.service.BookMetadataAiService;
 import com.aibook.service.BookService;
+import com.aibook.service.ChapterDirectoryPreviewService;
 import com.aibook.service.UserService;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,11 +23,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class BookMetadataAiController {
     private final BookMetadataAiService metadataAiService;
     private final BookService bookService;
+    private final ChapterDirectoryPreviewService directoryPreviews;
     private final UserService userService;
 
     @GetMapping("/metadata-organization/status")
     public Map<String, Boolean> status() {
         return Map.of("configured", metadataAiService.isConfigured());
+    }
+
+    @GetMapping("/{id}/metadata-organization/chapter-preview")
+    public ChapterDirectoryPreviewService.Preview chapterPreview(
+            Authentication authentication, @PathVariable Long id, @RequestParam Long versionId) {
+        return directoryPreviews.preview(id, versionId, userService.findByUsername(authentication.getName()));
     }
 
     @PostMapping("/{id}/metadata-organization/preview")

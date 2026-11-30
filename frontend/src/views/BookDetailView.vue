@@ -56,7 +56,7 @@
                 <el-dropdown-item command="shelf">
                   📚 {{ book.onShelf ? '移出书架' : '加入书架' }}
                 </el-dropdown-item>
-                <el-dropdown-item v-if="metadataOrganizationConfigured" command="organize-metadata">
+                <el-dropdown-item v-if="metadataOrganizationConfigured || canPreviewChapterDirectory" command="organize-metadata">
                   整理元信息
                 </el-dropdown-item>
                 <el-dropdown-item command="scrape" :disabled="scraping">
@@ -901,8 +901,11 @@
 
     <BookMetadataOrganizationDialog
       v-if="book && showMetadataOrganization"
-      :key="book.id"
+      :key="`${book.id}:${selectedVersionId}`"
       :book-id="book.id"
+      :ai-configured="metadataOrganizationConfigured"
+      :directory-version-id="canPreviewChapterDirectory ? selectedVersionId : null"
+      :directory-version-name="selectedVersion?.displayName"
       @close="showMetadataOrganization = false"
       @applied="handleMetadataOrganizationApplied"
     />
@@ -1332,6 +1335,8 @@ const scraperTargetBook = computed(() => book.value ? {
 const selectedVersionFormat = computed(() =>
   selectedVersion.value?.format || book.value?.format || '',
 )
+const canPreviewChapterDirectory = computed(() => selectedVersionId.value !== null
+  && ['txt', 'md', 'epub', 'structured'].includes(selectedVersionFormat.value))
 const rewriteStatusLabel = (status?: string) => ({
   ACTIVE: '重写中',
   PAUSED: '重写已暂停',

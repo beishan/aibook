@@ -50,6 +50,26 @@ class BookParsingServiceTest {
     }
 
     @Test
+    void chapterPreviewReparsesTextWithoutChangingSavedDirectory() throws Exception {
+        Path file = tempDir.resolve("preview.txt");
+        Files.writeString(file, "第一章 开始\n正文\n第二章 继续\n正文", StandardCharsets.UTF_8);
+        String existing = """
+                [{"title":"旧目录","startIndex":0,"endIndex":5}]
+                """;
+        Book book = Book.builder().title("预览").format("txt").filePath(file.toString())
+                .chapterInfo(existing).chapterCount(1).build();
+
+        var preview = service().previewChapterDirectory(book);
+
+        assertEquals(1, preview.previousItemCount());
+        assertEquals(2, preview.readableChapterCount());
+        assertEquals(Boolean.TRUE, preview.differsFromSaved());
+        assertEquals("第一章 开始", preview.items().getFirst().getTitle());
+        assertEquals(existing, book.getChapterInfo());
+        assertEquals(1, book.getChapterCount());
+    }
+
+    @Test
     void shouldNotReplaceUploadedTitleWithUuidStorageFilename() throws Exception {
         Path file = tempDir.resolve("cfe3012c-dff6-4b6e-b3bc-4af90d3fcae3.txt");
         Files.writeString(file, "第一章 开始\n正文", StandardCharsets.UTF_8);
@@ -116,6 +136,7 @@ class BookParsingServiceTest {
                               <a href="text/chapter2.xhtml">第二章</a>
                               <ol>
                                 <li><a href="text/chapter3.xhtml">第二章附录</a></li>
+                                <li><a href="text/chapter3.xhtml#notes">附录注释</a></li>
                               </ol>
                             </li>
                           </ol>
@@ -144,7 +165,11 @@ class BookParsingServiceTest {
         assertTrue(result.getBook().getCoverUrl().startsWith("covers/"));
         assertTrue(Files.exists(tempDir.resolve(result.getBook().getCoverUrl())));
         var toc = parsingService.getTableOfContents(book);
-        assertEquals(3, toc.size());
+        assertEquals(4, toc.size());
+        var directory = parsingService.previewChapterDirectory(book);
+        assertEquals(3, directory.spineItemCount());
+        assertEquals(4, directory.items().size());
+        assertNull(directory.readableChapterCount());
         assertEquals("第一章", toc.get(0).getTitle());
         assertEquals("text/chapter3.xhtml", toc.get(2).getHref());
         assertEquals(1, toc.get(2).getDepth());

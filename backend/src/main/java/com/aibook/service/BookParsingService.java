@@ -325,7 +325,7 @@ public class BookParsingService {
         try {
             return switch (book.getFormat().toLowerCase(Locale.ROOT)) {
                 case "txt", "md" -> readTextTableOfContents(book, file);
-                case "epub" -> readEpubTableOfContents(file);
+                case "epub" -> readEpubDirectory(file).items();
                 default -> List.of();
             };
         } catch (Exception exception) {
@@ -343,6 +343,10 @@ public class BookParsingService {
         if (chapterInfo == null || chapterInfo.isBlank()) {
             chapterInfo = txtParserService.parseChapters(file);
         }
+        return parseTextDirectory(chapterInfo);
+    }
+
+    private List<BookTocItemDTO> parseTextDirectory(String chapterInfo) throws Exception {
         JsonNode chapters = objectMapper.readTree(chapterInfo);
         List<BookTocItemDTO> result = new ArrayList<>();
         if (chapters == null || !chapters.isArray()) {
@@ -361,19 +365,52 @@ public class BookParsingService {
         return result;
     }
 
-    private List<BookTocItemDTO> readEpubTableOfContents(Path file) throws Exception {
+    record ChapterDirectory(List<BookTocItemDTO> items, Integer previousItemCount,
+                            Integer readableChapterCount, Integer spineItemCount, Boolean differsFromSaved) {}
+
+    ChapterDirectory previewChapterDirectory(Book version) {
+        Path file = Paths.get(version.getFilePath());
+        if (!Files.isRegularFile(file)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "书籍原始文件不存在");
+        }
+        try {
+            String format = version.getFormat().toLowerCase(Locale.ROOT);
+            if ("epub".equals(format)) {
+                EpubDirectory directory = readEpubDirectory(file);
+                return new ChapterDirectory(directory.items(), null, null, directory.spineItemCount(), null);
+            }
+            if (Files.size(file) > 64L * 1024 * 1024) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "文本文件超过 64 MiB 预览上限");
+            }
+            List<BookTocItemDTO> items = parseTextDirectory(txtParserService.parseChapters(file));
+            String saved = version.getChapterInfo();
+            List<BookTocItemDTO> previous = saved == null || saved.isBlank() ? null : parseTextDirectory(saved);
+            return new ChapterDirectory(items, previous == null ? null : previous.size(), items.size(), null,
+                    previous == null ? null : !items.equals(previous));
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Unable to preview book chapter directory: {}", ex.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "无法解析该版本的目录", ex);
+        }
+    }
+
+    private record EpubDirectory(List<BookTocItemDTO> items, int spineItemCount) {}
+
+    private EpubDirectory readEpubDirectory(Path file) throws Exception {
         try (ZipFile zipFile = new ZipFile(file.toFile())) {
             Document container = parseXml(zipFile, "META-INF/container.xml");
             Element rootFile = (Element) container
                     .getElementsByTagNameNS("*", "rootfile")
                     .item(0);
             if (rootFile == null) {
-                return List.of();
+                return new EpubDirectory(List.of(), 0);
             }
 
             String opfPath = rootFile.getAttribute("full-path");
             Document opf = parseXml(zipFile, opfPath);
             Map<String, ManifestItem> manifest = readManifest(opf);
+            int spineItemCount = opf.getElementsByTagNameNS("*", "itemref").getLength();
 
             ManifestItem navigation = manifest.values().stream()
                     .filter(item -> containsToken(item.properties(), "nav"))
@@ -383,7 +420,7 @@ public class BookParsingService {
                 List<BookTocItemDTO> items = readEpubNavigation(
                         zipFile, opfPath, navigation.href());
                 if (!items.isEmpty()) {
-                    return items;
+                    return new EpubDirectory(items, spineItemCount);
                 }
             }
 
@@ -392,11 +429,11 @@ public class BookParsingService {
                 List<BookTocItemDTO> items = readNcxNavigation(
                         zipFile, opfPath, ncx.href());
                 if (!items.isEmpty()) {
-                    return items;
+                    return new EpubDirectory(items, spineItemCount);
                 }
             }
 
-            return buildSpineFallback(opf, manifest);
+            return new EpubDirectory(buildSpineFallback(opf, manifest), spineItemCount);
         }
     }
 

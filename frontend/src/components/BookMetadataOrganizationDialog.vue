@@ -8,7 +8,7 @@
     :show-close="!applying"
     @close="emit('close')"
   >
-    <p>根据当前书目生成建议，也可从已有分类和标签中给出推荐。勾选需要采纳的字段，再确认应用。</p>
+    <p v-if="aiConfigured">根据当前书目生成建议，也可从已有分类和标签中给出推荐。勾选需要采纳的字段，再确认应用。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="generated && !suggestions.length" role="status">没有可供采纳的修改建议。</p>
     <section v-for="suggestion in suggestions" :key="suggestion.field" class="suggestion">
@@ -25,12 +25,60 @@
         <dd>{{ suggestion.evidence }}</dd>
       </dl>
     </section>
+    <section v-if="directoryVersionId !== null" class="suggestion">
+      <h3>章节数和目录</h3>
+      <p v-if="directoryVersionName">当前版本：{{ directoryVersionName }}</p>
+      <el-button :loading="directoryLoading" @click="loadDirectory">解析目录预览</el-button>
+      <p v-if="directoryError" role="alert">{{ directoryError }}</p>
+      <template v-if="directory">
+        <dl>
+          <dt>已保存的章节数</dt>
+          <dd>{{ directory.storedChapterCount ?? '未记录' }}</dd>
+          <template v-if="directory.storedDirectoryCount !== null">
+            <dt>已保存的目录条目</dt>
+            <dd>{{ directory.storedDirectoryCount }}</dd>
+          </template>
+          <dt>本次目录条目</dt>
+          <dd>{{ directory.directoryCount }}</dd>
+          <template v-if="directory.readableChapterCount !== null">
+            <dt>识别到的本地章节</dt>
+            <dd>{{ directory.readableChapterCount }}</dd>
+          </template>
+          <template v-if="directory.spineItemCount !== null">
+            <dt>EPUB 阅读顺序条目</dt>
+            <dd>{{ directory.spineItemCount }}</dd>
+          </template>
+          <template v-if="directory.sourceChapterCount !== null">
+            <dt>采集来源目录总章数</dt>
+            <dd>{{ directory.sourceChapterCount }}</dd>
+          </template>
+        </dl>
+        <p v-if="directory.differsFromSaved === true">本次解析与已保存目录不同。</p>
+        <p v-else-if="directory.differsFromSaved === false">本次解析与已保存目录一致。</p>
+        <p v-if="directory.spineItemCount !== null">阅读顺序条目和目录条目分别计数。</p>
+        <p v-if="!directory.entries.length">该版本没有可显示的目录条目。</p>
+        <ol v-else class="directory-list">
+          <li
+            v-for="item in directory.entries"
+            :key="item.index"
+            :style="{ paddingInlineStart: `${Math.min(6, item.depth ?? 0) * 1.25}em` }"
+          >
+            {{ item.title }}
+          </li>
+        </ol>
+        <p v-if="directory.directoryCount > directory.entries.length">
+          显示前 {{ directory.entries.length }} 项，共 {{ directory.directoryCount }} 项。
+        </p>
+        <p>目录预览不会写入书籍或阅读记录。</p>
+      </template>
+    </section>
     <template #footer>
       <el-button :disabled="applying" @click="emit('close')">关闭</el-button>
-      <el-button :loading="loading" :disabled="applying" @click="generate">
+      <el-button v-if="aiConfigured" :loading="loading" :disabled="applying" @click="generate">
         {{ generated ? '重新生成' : '生成建议' }}
       </el-button>
       <el-button
+        v-if="aiConfigured"
         type="primary"
         :loading="applying"
         :disabled="loading || !selected.length"
@@ -49,7 +97,12 @@ import api from '@/utils/api'
 import type { Book } from '@/stores/book'
 import { message } from '@/utils/message'
 
-const props = defineProps<{ bookId: number }>()
+const props = defineProps<{
+  bookId: number
+  aiConfigured: boolean
+  directoryVersionId: number | null
+  directoryVersionName?: string
+}>()
 const emit = defineEmits<{ close: []; applied: [book: Book] }>()
 
 const fieldNames = { title: '书名', author: '作者', description: '简介', category: '分类', tags: '标签' }
@@ -62,6 +115,21 @@ interface Suggestion {
   originalLabel?: string | null
   proposedLabel?: string | null
 }
+
+interface DirectoryPreview {
+  storedChapterCount: number | null
+  storedDirectoryCount: number | null
+  directoryCount: number
+  readableChapterCount: number | null
+  spineItemCount: number | null
+  sourceChapterCount: number | null
+  differsFromSaved: boolean | null
+  entries: { index: number; title: string; depth: number | null }[]
+}
+
+const directory = ref<DirectoryPreview>()
+const directoryLoading = ref(false)
+const directoryError = ref('')
 
 const suggestions = ref<Suggestion[]>([])
 const selected = ref<Field[]>([])
@@ -78,6 +146,26 @@ onUnmounted(() => abort.abort())
 function showError(cause: unknown, fallback: string) {
   if (!abort.signal.aborted) {
     error.value = (isAxiosError(cause) && cause.response?.data?.message) || fallback
+  }
+}
+
+async function loadDirectory() {
+  if (props.directoryVersionId === null) return
+  directoryLoading.value = true
+  directoryError.value = ''
+  directory.value = undefined
+  try {
+    const { data } = await api.get<DirectoryPreview>(`${endpoint}/chapter-preview`, {
+      ...options,
+      params: { versionId: props.directoryVersionId },
+    })
+    directory.value = data
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      directoryError.value = (isAxiosError(cause) && cause.response?.data?.message) || '目录解析失败，请稍后重试。'
+    }
+  } finally {
+    directoryLoading.value = false
   }
 }
 
@@ -146,6 +234,12 @@ async function apply() {
 .suggestion dd {
   margin: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.directory-list {
+  max-height: 260px;
+  overflow: auto;
+  padding-inline-start: 1.75em;
   overflow-wrap: anywhere;
 }
 </style>
