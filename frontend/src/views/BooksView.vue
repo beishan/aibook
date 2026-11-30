@@ -52,6 +52,9 @@
               >
                 扫描相似书名
               </el-dropdown-item>
+              <el-dropdown-item @click="openOrganizationBatches(false)">
+                元信息整理任务
+              </el-dropdown-item>
               <el-dropdown-item divided @click="$router.push('/series')">
                 系列与阅读顺序
               </el-dropdown-item>
@@ -323,6 +326,9 @@
           <button class="btn btn-primary" @click="openBatchScraper('selected')">
             <span aria-hidden="true">✨</span>
             <span>批量刮削</span>
+          </button>
+          <button v-if="metadataOrganizationConfigured" class="btn" @click="openOrganizationBatches(true)">
+            批量整理元信息
           </button>
           <button class="btn" :disabled="selectedBooks.size < 2" @click="openSelectedBookMerge">
             <span aria-hidden="true">⇄</span>
@@ -679,6 +685,14 @@
       </Transition>
     </Teleport>
 
+    <BookOrganizationBatchDialog
+      v-if="showOrganizationBatches"
+      :book-ids="organizationBookIds"
+      :configured="metadataOrganizationConfigured"
+      @close="showOrganizationBatches = false"
+      @applied="loadBooks"
+    />
+
     <!-- 批量刮削对话框 -->
     <BatchScraperDialog
       :visible="showBatchScraperDialog"
@@ -756,6 +770,7 @@ import {
 } from '@/stores/preferences'
 import BookQuickReader from '@/components/BookQuickReader.vue'
 import FileUpload from '@/components/FileUpload.vue'
+import BookOrganizationBatchDialog from '@/components/BookOrganizationBatchDialog.vue'
 import BatchScraperDialog from '@/components/BatchScraperDialog.vue'
 import BookEditDialog from '@/components/BookEditDialog.vue'
 import ScraperDialog from '@/components/ScraperDialog.vue'
@@ -862,6 +877,15 @@ const selectionMode = ref(false)
 const selectedBooks = ref<Set<number>>(new Set())
 const selectedBookSnapshots = ref<Map<number, Book>>(new Map())
 const selectedBookItems = computed(() => Array.from(selectedBookSnapshots.value.values()))
+const showOrganizationBatches = ref(false)
+const organizationBookIds = ref<number[]>([])
+const metadataOrganizationConfigured = ref(false)
+
+const openOrganizationBatches = (includeSelection: boolean) => {
+  organizationBookIds.value = includeSelection ? Array.from(selectedBooks.value) : []
+  showOrganizationBatches.value = true
+}
+
 const showBatchScraperDialog = ref(false)
 const batchScraperMode = ref<'selected' | 'all-incomplete'>('selected')
 const batchCategoryId = ref('')
@@ -1523,6 +1547,13 @@ watch(
 )
 
 onMounted(async () => {
+  void api.get<{ configured: boolean }>('/api/books/metadata-organization/status', {
+    headers: { 'X-Suppress-Error-Toast': 'true' },
+  }).then(({ data }) => {
+    metadataOrganizationConfigured.value = data.configured
+  }).catch(() => {
+    metadataOrganizationConfigured.value = false
+  })
   void api.get<{ available: boolean }>('/api/books/semantic-search/status', {
     headers: { 'X-Suppress-Error-Toast': 'true' },
   }).then(({ data }) => {

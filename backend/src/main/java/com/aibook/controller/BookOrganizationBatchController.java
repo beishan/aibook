@@ -1,0 +1,60 @@
+package com.aibook.controller;
+
+import com.aibook.service.BookOrganizationBatchService;
+import com.aibook.service.UserService;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/books/metadata-organization/batches")
+@RequiredArgsConstructor
+public class BookOrganizationBatchController {
+    private final BookOrganizationBatchService batches;
+    private final UserService users;
+
+    public record CreateRequest(List<Long> bookIds) {}
+
+    public record ApplyRequest(List<String> fields) {}
+
+    @GetMapping
+    public List<BookOrganizationBatchService.JobSummary> list(Authentication authentication) {
+        return batches.list(users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public BookOrganizationBatchService.JobView create(Authentication authentication, @RequestBody CreateRequest request) {
+        return batches.create(request.bookIds(), users.findByUsername(authentication.getName()));
+    }
+
+    @GetMapping("/{jobId}")
+    public BookOrganizationBatchService.JobView get(Authentication authentication, @PathVariable Long jobId) {
+        return batches.get(jobId, users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/retry")
+    public BookOrganizationBatchService.JobView retry(Authentication authentication, @PathVariable Long jobId) {
+        return batches.retryFailed(jobId, users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/items/{itemId}/apply")
+    public BookOrganizationBatchService.ItemView apply(Authentication authentication, @PathVariable Long jobId,
+            @PathVariable Long itemId, @RequestBody ApplyRequest request) {
+        return batches.apply(jobId, itemId, request.fields(), users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/items/{itemId}/regenerate")
+    public BookOrganizationBatchService.ItemView regenerate(Authentication authentication, @PathVariable Long jobId,
+            @PathVariable Long itemId) {
+        return batches.regenerate(jobId, itemId, users.findByUsername(authentication.getName()));
+    }
+}

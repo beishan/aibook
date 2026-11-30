@@ -113,7 +113,11 @@ public class BookMetadataAiService {
     }
 
     public List<Suggestion> preview(Long id, User user) {
-        return generateSuggestions(taxonomy.context(id, user), defaultModel());
+        return previewWithModel(id, user, defaultModel());
+    }
+
+    List<Suggestion> previewWithModel(Long id, User user, String model) {
+        return generateSuggestions(taxonomy.context(id, user), model);
     }
 
     private List<Suggestion> generateSuggestions(Context context, String model) {

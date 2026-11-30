@@ -1,0 +1,372 @@
+<template>
+  <el-dialog
+    :model-value="true"
+    title="批量整理元信息"
+    width="min(780px, 94vw)"
+    :close-on-click-modal="false"
+    @close="emit('close')"
+  >
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="!configured && bookIds.length">请先在系统设置中配置元信息整理模型。</p>
+    <div v-else-if="bookIds.length" class="batch-row">
+      <span>已选择 {{ bookIds.length }} 本，每批最多 30 本。</span>
+      <el-button
+        type="primary"
+        :loading="action === 'create'"
+        :disabled="!!action || bookIds.length > 30"
+        @click="createBatch"
+      >
+        生成本批建议
+      </el-button>
+    </div>
+    <div class="batch-row">
+      <label for="organization-batch-id">最近整理批次</label>
+      <el-select
+        id="organization-batch-id"
+        :model-value="batch?.job.id"
+        placeholder="选择批次"
+        :disabled="!!action"
+        @change="selectBatch"
+      >
+        <el-option
+          v-for="job in jobs"
+          :key="job.id"
+          :value="job.id"
+          :label="`批次 ${job.id} · ${formatTime(job.createdAt)}`"
+        />
+      </el-select>
+      <el-button :loading="refreshing" :disabled="!!action" @click="reload">刷新</el-button>
+    </div>
+    <template v-if="batch">
+      <div class="batch-row">
+        <span role="status">已处理 {{ processedCount }} / {{ batch.items.length }} 本</span>
+        <el-button
+          v-if="hasFailures"
+          :loading="action === 'retry'"
+          :disabled="!!action"
+          @click="retryFailed"
+        >
+          重试失败书目
+        </el-button>
+      </div>
+      <ul class="batch-items" aria-label="本批书目">
+        <li v-for="item in batch.items" :key="item.id">
+          <button
+            class="batch-book"
+            type="button"
+            :aria-current="activeItemId === item.id ? 'true' : undefined"
+            @click="activeItemId = item.id"
+          >
+            <span>{{ displayBookName(item.title) }}</span>
+            <span>{{ statusLabels[item.status] }}</span>
+          </button>
+        </li>
+      </ul>
+      <section v-if="activeItem" class="batch-review">
+        <strong>{{ displayBookName(activeItem.title) }}</strong>
+        <p v-if="activeItem.failure">{{ activeItem.failure }}</p>
+        <div v-if="activeItem.status === 'READY'" class="batch-suggestions">
+          <div v-for="suggestion in activeItem.suggestions" :key="suggestion.field">
+            <label>
+              <input
+                v-model="selectedFields"
+                type="checkbox"
+                :value="suggestion.field"
+                :disabled="!!action"
+              >
+              {{ fieldLabels[suggestion.field] ?? suggestion.field }}
+            </label>
+            <dl>
+              <dt>原值</dt>
+              <dd>{{ (suggestion.originalLabel ?? suggestion.original) || '未填写' }}</dd>
+              <dt>建议</dt>
+              <dd>{{ suggestion.proposedLabel ?? suggestion.proposed }}</dd>
+              <dt>依据</dt>
+              <dd>{{ suggestion.evidence }}</dd>
+            </dl>
+          </div>
+          <div class="batch-row">
+            <el-button :loading="action === 'regenerate'" :disabled="!!action" @click="regenerate">
+              重新生成本书
+            </el-button>
+            <el-button
+              type="primary"
+              :loading="action === 'apply'"
+              :disabled="!!action || !selectedFields.length"
+              @click="apply"
+            >
+              应用本书所选建议
+            </el-button>
+          </div>
+        </div>
+      </section>
+      <p>关闭窗口后任务会继续。只应用已确认的字段，目录通过单本书籍详情预览。</p>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { isAxiosError } from 'axios'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useBookNameDisplay } from '@/composables/useBookNameDisplay'
+import api from '@/utils/api'
+import { message } from '@/utils/message'
+
+const props = defineProps<{ bookIds: number[]; configured: boolean }>()
+const emit = defineEmits<{ close: []; applied: [] }>()
+const { displayBookName } = useBookNameDisplay()
+
+const statusLabels = {
+  PENDING: '等待',
+  RUNNING: '生成中',
+  READY: '待审核',
+  EMPTY: '无建议',
+  FAILED: '失败',
+  APPLIED: '已应用',
+}
+const fieldLabels: Record<string, string> = {
+  title: '书名', author: '作者', description: '简介', category: '分类', tags: '标签',
+}
+
+interface JobSummary {
+  id: number
+  model: string
+  createdAt: string
+}
+
+interface Suggestion {
+  field: string
+  original: string | null
+  proposed: string
+  evidence: string
+  originalLabel?: string | null
+  proposedLabel?: string | null
+}
+
+interface Item {
+  id: number
+  bookId: number
+  title: string
+  status: keyof typeof statusLabels
+  failure: string | null
+  suggestions: Suggestion[]
+}
+
+interface Batch {
+  job: JobSummary
+  items: Item[]
+}
+
+const root = '/api/books/metadata-organization/batches'
+const abort = new AbortController()
+const options = { signal: abort.signal, headers: { 'X-Suppress-Error-Toast': 'true' } }
+const jobs = ref<JobSummary[]>([])
+const batch = ref<Batch>()
+const activeItemId = ref<number>()
+const selectedFields = ref<string[]>([])
+const action = ref('')
+const refreshing = ref(false)
+const error = ref('')
+let poll: ReturnType<typeof setInterval> | undefined
+let viewRevision = 0
+let batchRefreshing = false
+
+const activeItem = computed(() => batch.value?.items.find(item => item.id === activeItemId.value))
+const hasFailures = computed(() => batch.value?.items.some(item => item.status === 'FAILED'))
+const processedCount = computed(() => batch.value?.items.filter(item =>
+  item.status !== 'PENDING' && item.status !== 'RUNNING').length ?? 0)
+
+watch(activeItemId, () => { selectedFields.value = [] })
+
+function formatTime(value: string) {
+  return new Date(value).toLocaleString('zh-CN')
+}
+
+function report(cause: unknown, fallback: string) {
+  if (!abort.signal.aborted) {
+    error.value = (isAxiosError(cause) && cause.response?.data?.message) || fallback
+  }
+}
+
+function showBatch(value: Batch) {
+  batch.value = value
+  if (!value.items.some(item => item.id === activeItemId.value)) {
+    activeItemId.value = value.items.find(item => item.status === 'READY')?.id ?? value.items[0]?.id
+  }
+}
+
+async function selectBatch(id: number) {
+  if (action.value) return
+  viewRevision += 1
+  action.value = 'select'
+  error.value = ''
+  try {
+    const { data } = await api.get<Batch>(`${root}/${id}`, options)
+    showBatch(data)
+  } catch (cause) {
+    report(cause, '无法读取整理批次。')
+  } finally {
+    action.value = ''
+  }
+}
+
+async function reload() {
+  if (refreshing.value || action.value) return
+  refreshing.value = true
+  try {
+    const response = await api.get<JobSummary[]>(root, options)
+    jobs.value = response.data
+    if (!batch.value && jobs.value.length) {
+      await selectBatch(jobs.value[0].id)
+    } else {
+      await refreshBatch()
+    }
+  } catch (cause) {
+    report(cause, '无法读取整理任务。')
+  } finally {
+    refreshing.value = false
+  }
+}
+
+async function refreshBatch() {
+  const id = batch.value?.job.id
+  if (!id || action.value || batchRefreshing) return
+  const revision = viewRevision
+  batchRefreshing = true
+  try {
+    const { data } = await api.get<Batch>(`${root}/${id}`, options)
+    if (revision === viewRevision && batch.value?.job.id === id) showBatch(data)
+  } finally {
+    batchRefreshing = false
+  }
+}
+
+async function createBatch() {
+  viewRevision += 1
+  action.value = 'create'
+  error.value = ''
+  try {
+    const { data } = await api.post<Batch>(root, { bookIds: props.bookIds }, options)
+    jobs.value = [data.job, ...jobs.value].slice(0, 20)
+    showBatch(data)
+  } catch (cause) {
+    report(cause, '无法创建整理批次。')
+  } finally {
+    action.value = ''
+  }
+}
+
+async function retryFailed() {
+  if (!batch.value) return
+  viewRevision += 1
+  action.value = 'retry'
+  error.value = ''
+  try {
+    const { data } = await api.post<Batch>(`${root}/${batch.value.job.id}/retry`, null, options)
+    showBatch(data)
+  } catch (cause) {
+    report(cause, '重试失败。')
+  } finally {
+    action.value = ''
+  }
+}
+
+async function updateItem(operation: 'apply' | 'regenerate', fields?: string[]) {
+  const id = batch.value?.job.id
+  const item = activeItem.value
+  if (!id || !item || action.value) return
+  viewRevision += 1
+  action.value = operation
+  error.value = ''
+  try {
+    const { data } = await api.post<Item>(`${root}/${id}/items/${item.id}/${operation}`,
+      fields ? { fields } : null, options)
+    if (batch.value?.job.id === id) {
+      batch.value.items = batch.value.items.map(entry => entry.id === data.id ? data : entry)
+    }
+    selectedFields.value = []
+    if (operation === 'apply') {
+      message.success('已应用本书所选建议')
+      emit('applied')
+    }
+  } catch (cause) {
+    report(cause, '操作失败，请稍后重试。')
+  } finally {
+    action.value = ''
+  }
+}
+
+function apply() {
+  return updateItem('apply', selectedFields.value)
+}
+
+function regenerate() {
+  return updateItem('regenerate')
+}
+
+onMounted(() => {
+  void reload()
+  poll = setInterval(() => {
+    if (!refreshing.value && batch.value && processedCount.value < batch.value.items.length) {
+      void refreshBatch().catch(cause => report(cause, '无法刷新整理进度。'))
+    }
+  }, 3000)
+})
+
+onUnmounted(() => {
+  abort.abort()
+  clearInterval(poll)
+})
+</script>
+
+<style scoped>
+.batch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+
+.batch-items {
+  list-style: none;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.batch-book {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--el-border-color);
+  text-align: start;
+  cursor: pointer;
+}
+
+.batch-book[aria-current="true"] {
+  background: var(--el-color-primary-light-9);
+}
+
+.batch-review {
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.batch-suggestions dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+.batch-suggestions dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>
