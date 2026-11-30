@@ -560,6 +560,10 @@
       <OperationLogPanel />
     </div>
 
+    <div v-if="isAdmin && activeTab === 'ai-models'" class="tab-content">
+      <AiModelManagementPanel />
+    </div>
+
     <div v-if="isAdmin && activeTab === 'proxies'" class="tab-content">
       <ProxySettingsPanel scope="system" />
     </div>
@@ -795,6 +799,7 @@ import BookCoverDisplaySettingsPanel from '@/components/BookCoverDisplaySettings
 import RecycleBinPanel from '@/components/RecycleBinPanel.vue'
 import RandomCoverLibraryPanel from '@/components/RandomCoverLibraryPanel.vue'
 import ReaderBackgroundManagementPanel from '@/components/ReaderBackgroundManagementPanel.vue'
+import AiModelManagementPanel from '@/components/AiModelManagementPanel.vue'
 import ProxySettingsPanel from '@/components/ProxySettingsPanel.vue'
 import CrawlerTaskLogManagementPanel from '@/components/CrawlerTaskLogManagementPanel.vue'
 import CrawlerPollingIntervalSettingsPanel from '@/components/CrawlerPollingIntervalSettingsPanel.vue'
@@ -1027,6 +1032,7 @@ const tabGroups = computed(() => [
       ] : []),
       { key: 'connections', label: 'OPDS 连接', icon: '🔗' },
       ...(isAdmin.value ? [{ key: 'proxies', label: '系统代理', icon: '⇄' }] : []),
+      ...(isAdmin.value ? [{ key: 'ai-models', label: 'AI 模型', icon: '◎' }] : []),
     ],
   },
   {
