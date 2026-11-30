@@ -472,6 +472,7 @@
 
         <div class="book-info">
           <div class="book-title" :title="displayBookName(book.title)">{{ displayBookName(book.title) }}</div>
+          <BookSearchMatch v-if="searchResultMode === 'hybrid' && book.searchMatch" :match="book.searchMatch" />
           <div v-if="book.tags?.length" class="book-tag-list">
             <span
               v-for="tag in book.tags.slice(0, 3)"
@@ -527,6 +528,7 @@
         <div class="book-list-info">
           <div class="book-list-title">{{ displayBookName(row.title) }}</div>
           <div class="book-list-author">{{ row.author || '未知作者' }}</div>
+          <BookSearchMatch v-if="searchResultMode === 'hybrid' && row.searchMatch" :match="row.searchMatch" />
         </div>
         <div class="book-list-meta">
           <span class="tag tag-info">{{ row.format === 'structured' ? '在线章节' : row.format.toUpperCase() }}</span>
@@ -771,6 +773,7 @@ import {
 import BookQuickReader from '@/components/BookQuickReader.vue'
 import FileUpload from '@/components/FileUpload.vue'
 import BookOrganizationBatchDialog from '@/components/BookOrganizationBatchDialog.vue'
+import BookSearchMatch from '@/components/BookSearchMatch.vue'
 import BatchScraperDialog from '@/components/BatchScraperDialog.vue'
 import BookEditDialog from '@/components/BookEditDialog.vue'
 import ScraperDialog from '@/components/ScraperDialog.vue'

@@ -3,6 +3,14 @@ import { ref } from 'vue'
 import api from '@/utils/api'
 import type { Tag } from '@/stores/tag'
 
+export interface BookSearchMatch {
+  exact: boolean
+  keyword: boolean
+  semantic: boolean
+  keywordFields: ('title' | 'author' | 'isbn' | 'description')[]
+  descriptionExcerpt: string | null
+}
+
 export interface Book {
   id: number
   title: string
@@ -13,6 +21,7 @@ export interface Book {
   publisher?: string
   publishDate?: string
   description?: string
+  searchMatch?: BookSearchMatch
   metadataSources?: Record<string, string>
   metadataSource?: string
   coverUrl?: string

@@ -1,5 +1,6 @@
 package com.aibook.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -27,6 +28,8 @@ public class BookDTO {
     private String publisher;
     private String publishDate;
     private String description;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private BookSearchMatchDTO searchMatch;
     private Map<String, String> metadataSources;
     /** 仅用于写入元信息时标识所选结果来源，不直接持久化。 */
     private String metadataSource;
