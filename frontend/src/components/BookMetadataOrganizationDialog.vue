@@ -4,8 +4,8 @@
     title="整理书籍元信息"
     width="min(680px, 94vw)"
     :close-on-click-modal="false"
-    :close-on-press-escape="!applying"
-    :show-close="!applying"
+    :close-on-press-escape="!applying && !applyingCount"
+    :show-close="!applying && !applyingCount"
     @close="emit('close')"
   >
     <p v-if="aiConfigured">根据当前书目生成建议，也可从已有分类和标签中给出推荐。勾选需要采纳的字段，再确认应用。</p>
@@ -28,7 +28,7 @@
     <section v-if="directoryVersionId !== null" class="suggestion">
       <h3>章节数和目录</h3>
       <p v-if="directoryVersionName">当前版本：{{ directoryVersionName }}</p>
-      <el-button :loading="directoryLoading" @click="loadDirectory">解析目录预览</el-button>
+      <el-button :loading="directoryLoading" :disabled="applyingCount" @click="loadDirectory">解析目录预览</el-button>
       <p v-if="directoryError" role="alert">{{ directoryError }}</p>
       <template v-if="directory">
         <dl>
@@ -69,19 +69,29 @@
         <p v-if="directory.directoryCount > directory.entries.length">
           显示前 {{ directory.entries.length }} 项，共 {{ directory.directoryCount }} 项。
         </p>
-        <p>目录预览不会写入书籍或阅读记录。</p>
+        <p v-if="directory.countRevision">已保存目录与本次解析一致，可更新章节数。</p>
+        <p v-else>当前结果仅供预览。</p>
+        <el-button
+          v-if="directory.countRevision"
+          type="primary"
+          :loading="applyingCount"
+          :disabled="applying || directoryLoading"
+          @click="applyChapterCount"
+        >
+          应用章节数
+        </el-button>
       </template>
     </section>
     <template #footer>
-      <el-button :disabled="applying" @click="emit('close')">关闭</el-button>
-      <el-button v-if="aiConfigured" :loading="loading" :disabled="applying" @click="generate">
+      <el-button :disabled="applying || applyingCount" @click="emit('close')">关闭</el-button>
+      <el-button v-if="aiConfigured" :loading="loading" :disabled="applying || applyingCount" @click="generate">
         {{ generated ? '重新生成' : '生成建议' }}
       </el-button>
       <el-button
         v-if="aiConfigured"
         type="primary"
         :loading="applying"
-        :disabled="loading || !selected.length"
+        :disabled="loading || applyingCount || !selected.length"
         @click="apply"
       >
         应用所选建议
@@ -103,7 +113,7 @@ const props = defineProps<{
   directoryVersionId: number | null
   directoryVersionName?: string
 }>()
-const emit = defineEmits<{ close: []; applied: [book: Book] }>()
+const emit = defineEmits<{ close: []; applied: [book: Book]; directoryApplied: [] }>()
 
 const fieldNames = { title: '书名', author: '作者', description: '简介', category: '分类', tags: '标签' }
 type Field = keyof typeof fieldNames
@@ -124,12 +134,14 @@ interface DirectoryPreview {
   spineItemCount: number | null
   sourceChapterCount: number | null
   differsFromSaved: boolean | null
+  countRevision: string | null
   entries: { index: number; title: string; depth: number | null }[]
 }
 
 const directory = ref<DirectoryPreview>()
 const directoryLoading = ref(false)
 const directoryError = ref('')
+const applyingCount = ref(false)
 
 const suggestions = ref<Suggestion[]>([])
 const selected = ref<Field[]>([])
@@ -166,6 +178,34 @@ async function loadDirectory() {
     }
   } finally {
     directoryLoading.value = false
+  }
+}
+
+async function applyChapterCount() {
+  const revision = directory.value?.countRevision
+  if (props.directoryVersionId === null || !revision || applyingCount.value) return
+  applyingCount.value = true
+  directoryError.value = ''
+  try {
+    const { data } = await api.post<{ versionId: number; chapterCount: number }>(`${endpoint}/chapter-count`, {
+      versionId: props.directoryVersionId,
+      revision,
+    }, options)
+    if (directory.value) {
+      directory.value.storedChapterCount = data.chapterCount
+      directory.value.countRevision = null
+    }
+    message.success('已更新章节数')
+    emit('directoryApplied')
+  } catch (cause) {
+    if (!abort.signal.aborted) {
+      directoryError.value = (isAxiosError(cause) && cause.response?.data?.message) || '更新章节数失败。'
+      if (isAxiosError(cause) && cause.response?.status === 409 && directory.value) {
+        directory.value.countRevision = null
+      }
+    }
+  } finally {
+    applyingCount.value = false
   }
 }
 

@@ -37,6 +37,15 @@ public class BookMetadataAiController {
         return directoryPreviews.preview(id, versionId, userService.findByUsername(authentication.getName()));
     }
 
+    public record ChapterCountRequest(Long versionId, String revision) {}
+
+    @PostMapping("/{id}/metadata-organization/chapter-count")
+    public ChapterDirectoryPreviewService.CountUpdate applyChapterCount(
+            Authentication authentication, @PathVariable Long id, @RequestBody ChapterCountRequest request) {
+        return directoryPreviews.applyCount(id, request.versionId(), request.revision(),
+                userService.findByUsername(authentication.getName()));
+    }
+
     @PostMapping("/{id}/metadata-organization/preview")
     public List<BookMetadataAiService.Suggestion> preview(Authentication authentication, @PathVariable Long id) {
         return metadataAiService.preview(id, userService.findByUsername(authentication.getName()));

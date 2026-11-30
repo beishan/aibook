@@ -5,9 +5,11 @@ import com.aibook.model.entity.BookVersion;
 import com.aibook.model.entity.User;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,6 +26,10 @@ public interface BookVersionRepository extends JpaRepository<BookVersion, Long> 
     Optional<BookVersion> findByBookAndPrimaryVersionTrue(Book book);
 
     Optional<BookVersion> findByIdAndBook(Long id, Book book);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from BookVersion v where v.id = :id and v.book = :book")
+    Optional<BookVersion> lockByIdAndBook(@Param("id") Long id, @Param("book") Book book);
 
     Optional<BookVersion> findByFileHash(String fileHash);
 

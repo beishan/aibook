@@ -908,6 +908,7 @@
       :directory-version-name="selectedVersion?.displayName"
       @close="showMetadataOrganization = false"
       @applied="handleMetadataOrganizationApplied"
+      @directory-applied="loadBook"
     />
 
     <!-- 刮削对话框 -->
