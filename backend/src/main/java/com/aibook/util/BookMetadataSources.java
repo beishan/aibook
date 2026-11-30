@@ -37,6 +37,16 @@ public final class BookMetadataSources {
         write(book, sources);
     }
 
+    public static void restore(Book book, String field, String source) {
+        Map<String, String> sources = read(book);
+        if (source == null) {
+            sources.remove(field);
+        } else {
+            sources.put(field, source);
+        }
+        write(book, sources);
+    }
+
     public static void mark(Book book, Iterable<String> fields, String source) {
         if (fields == null) return;
         Map<String, String> sources = read(book);

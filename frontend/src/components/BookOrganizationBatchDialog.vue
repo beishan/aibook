@@ -4,8 +4,8 @@
     title="批量整理元信息"
     width="min(780px, 94vw)"
     :close-on-click-modal="false"
-    :close-on-press-escape="action !== 'apply-many'"
-    :show-close="action !== 'apply-many'"
+    :close-on-press-escape="action !== 'apply-many' && action !== 'undo'"
+    :show-close="action !== 'apply-many' && action !== 'undo'"
     @close="emit('close')"
   >
     <p v-if="error" role="alert">{{ error }}</p>
@@ -117,6 +117,23 @@
           </li>
         </ul>
       </section>
+      <div v-if="undoableItems.length" class="batch-row">
+        <el-button :disabled="!!action" :loading="action === 'undo'" @click="undo(undoableItems)">
+          撤销本批已应用字段
+        </el-button>
+      </div>
+      <section v-if="undoResults.length" class="batch-review" aria-label="撤销结果">
+        <strong>撤销结果</strong>
+        <ul class="bulk-results" role="status">
+          <li v-for="result in undoResults" :key="result.itemId">
+            {{ displayBookName(batch.items.find(item => item.id === result.itemId)?.title ?? `书目 ${result.itemId}`) }}
+            <span v-if="result.restored.length"> · 已恢复 {{ describeFields(result.restored) }}</span>
+            <span v-if="result.conflicts.length"> · 跳过 {{ describeFields(result.conflicts) }}</span>
+            <span v-if="result.error"> · {{ result.error }}</span>
+            <span v-if="!result.restored.length && !result.conflicts.length && !result.error"> · 无可恢复字段</span>
+          </li>
+        </ul>
+      </section>
       <section v-if="activeItem" class="batch-review">
         <strong>{{ displayBookName(activeItem.title) }}</strong>
         <p v-if="activeItem.failure">{{ activeItem.failure }}</p>
@@ -154,6 +171,23 @@
             </el-button>
           </div>
         </div>
+        <template v-if="activeItem.audit.length">
+          <h3>变更记录</h3>
+          <ul class="bulk-results">
+            <li v-for="entry in activeItem.audit" :key="entry.change.field">
+              {{ fieldLabels[entry.change.field] }}：
+              {{ entry.change.before.label || '未填写' }} → {{ entry.change.after.label || '未填写' }}
+              <span v-if="entry.undoneAt"> · 已撤销</span>
+            </li>
+          </ul>
+          <el-button
+            v-if="activeItem.audit.some(entry => !entry.undoneAt)"
+            :disabled="!!action"
+            @click="undo([activeItem])"
+          >
+            撤销本书已应用字段
+          </el-button>
+        </template>
       </section>
       <p>关闭窗口后任务会继续。只应用已确认的字段，目录通过单本书籍详情预览。</p>
     </template>
@@ -202,6 +236,22 @@ interface Suggestion {
   proposedLabel?: string | null
 }
 
+interface AuditEntry {
+  change: {
+    field: string
+    before: { label: string | null }
+    after: { label: string | null }
+  }
+  undoneAt: string | null
+}
+
+interface UndoOutcome {
+  itemId: number
+  restored: string[]
+  conflicts: string[]
+  error: string | null
+}
+
 interface Item {
   id: number
   bookId: number
@@ -210,6 +260,7 @@ interface Item {
   failure: string | null
   suggestionRevision: string | null
   suggestions: Suggestion[]
+  audit: AuditEntry[]
 }
 
 interface ApplyOutcome {
@@ -233,6 +284,7 @@ const selectedFields = ref<string[]>([])
 const bulkFields = ref<string[]>([])
 const bulkItemIds = ref<number[]>([])
 const bulkResults = ref<ApplyOutcome[]>([])
+const undoResults = ref<UndoOutcome[]>([])
 const action = ref('')
 const refreshing = ref(false)
 const error = ref('')
@@ -245,6 +297,8 @@ const hasFailures = computed(() => batch.value?.items.some(item => item.status =
 const processedCount = computed(() => batch.value?.items.filter(item =>
   item.status !== 'PENDING' && item.status !== 'RUNNING').length ?? 0)
 
+const undoableItems = computed(() => batch.value?.items
+  .filter(item => item.audit.some(entry => !entry.undoneAt)) ?? [])
 const readyItems = computed(() => batch.value?.items.filter(item => item.status === 'READY') ?? [])
 const bulkSelections = computed(() => readyItems.value
   .filter(item => item.suggestionRevision && bulkItemIds.value.includes(item.id))
@@ -262,6 +316,7 @@ watch(() => batch.value?.job.id, () => {
   bulkFields.value = []
   bulkItemIds.value = []
   bulkResults.value = []
+  undoResults.value = []
 })
 
 function formatTime(value: string) {
@@ -409,6 +464,41 @@ async function applyMany() {
     showBatch(refreshed.data)
   } catch (cause) {
     report(cause, '无法获取应用结果，请刷新批次确认后再试。')
+  } finally {
+    action.value = ''
+  }
+}
+
+function describeFields(fields: string[]) {
+  return fields.map(field => fieldLabels[field] ?? field).join('、')
+}
+
+async function undo(entries: Item[]) {
+  const id = batch.value?.job.id
+  const itemIds = entries.map(entry => entry.id)
+  if (!id || !itemIds.length || action.value) return
+  viewRevision += 1
+  action.value = 'undo'
+  error.value = ''
+  try {
+    try {
+      await ElMessageBox.confirm(
+        `将检查 ${itemIds.length} 本书的已应用字段，恢复仍与整理结果一致的字段。`,
+        '确认撤销整理',
+        { confirmButtonText: '撤销', cancelButtonText: '返回' },
+      )
+    } catch {
+      return
+    }
+    const results = itemIds.length === 1
+      ? [(await api.post<UndoOutcome>(`${root}/${id}/items/${itemIds[0]}/undo`, null, options)).data]
+      : (await api.post<UndoOutcome[]>(`${root}/${id}/undo`, { itemIds }, options)).data
+    undoResults.value = results
+    if (results.some(result => result.restored.length)) emit('applied')
+    const refreshed = await api.get<Batch>(`${root}/${id}`, options)
+    showBatch(refreshed.data)
+  } catch (cause) {
+    report(cause, '无法获取撤销结果，请刷新批次确认后再试。')
   } finally {
     action.value = ''
   }

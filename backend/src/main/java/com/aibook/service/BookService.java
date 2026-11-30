@@ -33,7 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -486,30 +486,36 @@ public class BookService {
 
     public record MetadataEdit(String field, String original, String proposed) {}
 
+    public record MetadataState(String value, String label, String source) {}
+
+    public record MetadataChange(String field, MetadataState before, MetadataState after) {}
+
+    public record MetadataApplication(BookDTO book, List<MetadataChange> changes) {}
+
+    public record MetadataUndo(List<String> restored, List<String> conflicts) {}
+
     @Transactional
     public BookDTO applyMetadataOrganization(Long id, List<MetadataEdit> edits, User user) {
+        return applyMetadataOrganizationWithAudit(id, edits, user).book();
+    }
+
+    @Transactional
+    public MetadataApplication applyMetadataOrganizationWithAudit(Long id, List<MetadataEdit> edits, User user) {
         if (edits == null || edits.isEmpty() || edits.size() > 5) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择需要采纳的元信息");
         }
-        Book book = bookRepository.findOwnedBookForUpdate(id, user)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "书籍不存在"));
-        var fields = new HashSet<String>();
+        Book book = lockOwnedMetadataBook(id, user);
+        var before = new LinkedHashMap<String, MetadataState>();
         var patch = new BookDTO();
         Category proposedCategory = null;
         Set<Tag> proposedTags = Set.of();
         for (MetadataEdit edit : edits) {
-            if (edit == null || edit.field() == null || !fields.add(edit.field())) {
+            if (edit == null || edit.field() == null || before.containsKey(edit.field())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效的元信息建议");
             }
-            String current = switch (edit.field()) {
-                case "title" -> book.getTitle();
-                case "author" -> book.getAuthor();
-                case "description" -> book.getDescription();
-                case "category" -> book.getCategory() == null ? null : book.getCategory().getId().toString();
-                case "tags" -> BookMetadataAiService.sortedIds(book.getTags().stream().map(Tag::getId).toList());
-                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持该元信息字段");
-            };
-            if (!Objects.equals(current, edit.original())) {
+            MetadataState original = metadataState(book, edit.field());
+            before.put(edit.field(), original);
+            if (!Objects.equals(original.value(), edit.original())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "书籍元信息已变更，请重新生成建议");
             }
             switch (edit.field()) {
@@ -529,7 +535,85 @@ public class BookService {
             book.setTags(tags);
             BookMetadataSources.mark(book, "tags", "manual");
         }
-        return applyBookMetadata(book, patch);
+        BookDTO updated = applyBookMetadata(book, patch);
+        List<MetadataChange> changes = before.entrySet().stream()
+                .map(entry -> new MetadataChange(entry.getKey(), entry.getValue(), metadataState(book, entry.getKey())))
+                .filter(change -> !change.before().equals(change.after()))
+                .toList();
+        return new MetadataApplication(updated, changes);
+    }
+
+    @Transactional
+    public MetadataUndo undoMetadataOrganization(Long id, List<MetadataChange> changes, User user) {
+        Book book = lockOwnedMetadataBook(id, user);
+        var restored = new ArrayList<String>();
+        var conflicts = new ArrayList<String>();
+        for (MetadataChange change : changes) {
+            String field = change.field();
+            var current = metadataState(book, field);
+            if (!Objects.equals(current.value(), change.after().value())
+                    || !Objects.equals(current.source(), change.after().source())) {
+                conflicts.add(field);
+                continue;
+            }
+            try {
+                restoreMetadataValue(book, field, change.before().value(), user);
+            } catch (ResponseStatusException ex) {
+                if (ex.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+                    throw ex;
+                }
+                conflicts.add(field);
+                continue;
+            }
+            BookMetadataSources.restore(book, field, change.before().source());
+            restored.add(field);
+        }
+        if (!restored.isEmpty()) {
+            bookRepository.save(book);
+            if (restored.contains("author")) {
+                authorService.synchronizeBook(book);
+            }
+        }
+        return new MetadataUndo(List.copyOf(restored), List.copyOf(conflicts));
+    }
+
+    private Book lockOwnedMetadataBook(Long id, User user) {
+        return bookRepository.findOwnedBookForUpdate(id, user)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "书籍不存在"));
+    }
+
+    private static MetadataState metadataState(Book book, String field) {
+        String value = switch (field) {
+            case "title" -> book.getTitle();
+            case "author" -> book.getAuthor();
+            case "description" -> book.getDescription();
+            case "category" -> book.getCategory() == null ? null : book.getCategory().getId().toString();
+            case "tags" -> BookMetadataAiService.sortedIds(book.getTags().stream().map(Tag::getId).toList());
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持该元信息字段");
+        };
+        String label = switch (field) {
+            case "category" -> book.getCategory() == null ? null : book.getCategory().getName();
+            case "tags" -> book.getTags().stream().map(Tag::getName).sorted().collect(Collectors.joining("、"));
+            default -> value;
+        };
+        return new MetadataState(value, label, BookMetadataSources.read(book).get(field));
+    }
+
+    private void restoreMetadataValue(Book book, String field, String value, User user) {
+        switch (field) {
+            case "title" -> book.setTitle(value);
+            case "author" -> book.setAuthor(value);
+            case "description" -> book.setDescription(value);
+            case "category" -> book.setCategory(value == null ? null
+                    : categoryService.getOwnedCategory(Long.valueOf(value), user));
+            case "tags" -> {
+                Set<String> original = Set.of(value.split(","));
+                book.setTags(book.getTags().stream()
+                        .filter(tag -> original.contains(tag.getId().toString()))
+                        .collect(Collectors.toCollection(LinkedHashSet::new)));
+            }
+            default -> throw new IllegalStateException("Unexpected metadata field");
+        }
     }
 
     private static void applyMetadataTextEdit(BookDTO patch, MetadataEdit edit) {

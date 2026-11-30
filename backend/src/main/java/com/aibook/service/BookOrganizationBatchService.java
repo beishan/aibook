@@ -44,6 +44,7 @@ public class BookOrganizationBatchService {
     private static final int MAX_BATCH_SIZE = 30;
     private static final List<Status> UNFINISHED = List.of(Status.PENDING, Status.RUNNING);
     private static final TypeReference<List<BookMetadataAiService.Suggestion>> SUGGESTIONS = new TypeReference<>() {};
+    private static final TypeReference<List<AuditEntry>> AUDIT = new TypeReference<>() {};
 
     private final BookOrganizationJobRepository jobs;
     private final BookOrganizationItemRepository items;
@@ -58,7 +59,12 @@ public class BookOrganizationBatchService {
     public record JobSummary(Long id, String model, Instant createdAt) {}
 
     public record ItemView(Long id, Long bookId, String title, Status status, String failure,
-                           String suggestionRevision, List<BookMetadataAiService.Suggestion> suggestions) {}
+                           String suggestionRevision, List<BookMetadataAiService.Suggestion> suggestions,
+                           List<AuditEntry> audit) {}
+
+    public record AuditEntry(BookService.MetadataChange change, Instant appliedAt, Instant undoneAt) {}
+
+    public record UndoOutcome(Long itemId, List<String> restored, List<String> conflicts, String error) {}
 
     public record ApplySelection(Long itemId, String suggestionRevision, List<String> fields) {}
 
@@ -180,9 +186,55 @@ public class BookOrganizationBatchService {
         if (edits.isEmpty() || edits.size() != selected.size()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效的建议字段");
         }
-        bookService.applyMetadataOrganization(item.getBook().getId(), edits, user);
+        var application = bookService.applyMetadataOrganizationWithAudit(item.getBook().getId(), edits, user);
+        Instant now = Instant.now();
+        saveAudit(item, application.changes().stream().map(change -> new AuditEntry(change, now, null)).toList());
         item.setStatus(Status.APPLIED);
         return ApplyStatus.APPLIED;
+    }
+
+    @Transactional
+    public UndoOutcome undo(Long jobId, Long itemId, User user) {
+        return undoItem(ownedItem(jobId, itemId, user), user);
+    }
+
+    public List<UndoOutcome> undoBatch(Long jobId, List<Long> itemIds, User user) {
+        if (itemIds == null || itemIds.isEmpty() || itemIds.size() > MAX_BATCH_SIZE
+                || itemIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择要撤销的书目");
+        }
+        ownedJob(jobId, user);
+        var results = new ArrayList<UndoOutcome>();
+        for (Long itemId : new LinkedHashSet<>(itemIds)) {
+            try {
+                results.add(transactions.execute(transaction -> undoItem(ownedItem(jobId, itemId, user), user)));
+            } catch (ResponseStatusException ex) {
+                results.add(new UndoOutcome(itemId, List.of(), List.of(), ex.getReason()));
+            } catch (RuntimeException ex) {
+                log.warn("Unable to undo book organization item {}: {}", itemId, ex.getClass().getSimpleName());
+                results.add(new UndoOutcome(itemId, List.of(), List.of(), "撤销失败，请稍后重试"));
+            }
+        }
+        return List.copyOf(results);
+    }
+
+    private UndoOutcome undoItem(BookOrganizationItem item, User user) {
+        if (item.getStatus() != Status.APPLIED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该书目没有已应用的变更");
+        }
+        var audit = readAudit(item);
+        var changes = audit.stream().filter(entry -> entry.undoneAt() == null).map(AuditEntry::change).toList();
+        if (changes.isEmpty()) {
+            return new UndoOutcome(item.getId(), List.of(), List.of(), null);
+        }
+        var result = bookService.undoMetadataOrganization(item.getBook().getId(), changes, user);
+        if (!result.restored().isEmpty()) {
+            Instant now = Instant.now();
+            saveAudit(item, audit.stream().map(entry -> entry.undoneAt() == null
+                    && result.restored().contains(entry.change().field())
+                    ? new AuditEntry(entry.change(), entry.appliedAt(), now) : entry).toList());
+        }
+        return new UndoOutcome(item.getId(), result.restored(), result.conflicts(), null);
     }
 
     private static void validateFields(List<String> fields) {
@@ -316,7 +368,27 @@ public class BookOrganizationBatchService {
         var book = item.getBook();
         boolean ready = item.getStatus() == Status.READY;
         return new ItemView(item.getId(), book.getId(), book.getTitle(), item.getStatus(), item.getFailure(),
-                ready ? suggestionRevision(item) : null, ready ? readSuggestions(item) : List.of());
+                ready ? suggestionRevision(item) : null, ready ? readSuggestions(item) : List.of(),
+                item.getStatus() == Status.APPLIED ? readAudit(item) : List.of());
+    }
+
+    private List<AuditEntry> readAudit(BookOrganizationItem item) {
+        if (item.getApplicationAudit() == null) {
+            return List.of();
+        }
+        try {
+            return mapper.readValue(item.getApplicationAudit(), AUDIT);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Cannot read book organization audit", ex);
+        }
+    }
+
+    private void saveAudit(BookOrganizationItem item, List<AuditEntry> audit) {
+        try {
+            item.setApplicationAudit(mapper.writeValueAsString(audit));
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Cannot store book organization audit", ex);
+        }
     }
 
     private static String suggestionRevision(BookOrganizationItem item) {

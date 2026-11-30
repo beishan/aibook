@@ -13,6 +13,7 @@ import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.SystemConfigRepository;
 import com.aibook.service.BookMetadataTaxonomyService.Context;
 import com.aibook.service.BookMetadataTaxonomyService.Option;
+import com.aibook.util.BookMetadataSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -131,6 +132,40 @@ class BookMetadataAiServiceTest {
 
         assertThat(result.getCategoryId()).isEqualTo(5L);
         assertThat(result.getTagNames()).containsExactlyInAnyOrder("宇宙", "冒险");
+    }
+
+    @Test
+    void undoRestoresNullableValuesAndPreservesManualChanges() {
+        var repository = mock(BookRepository.class);
+        var authors = mock(AuthorService.class);
+        var user = User.builder().id(1L).build();
+        var previousTag = Tag.builder().id(2L).name("旧标签").build();
+        var addedTag = Tag.builder().id(5L).name("整理标签").build();
+        var book = Book.builder().id(3L).title("后续手工标题").author("整理作者")
+                .tags(Set.of(previousTag, addedTag)).build();
+        BookMetadataSources.mark(book, List.of("title", "author", "tags"), "manual");
+        when(repository.findOwnedBookForUpdate(3L, user)).thenReturn(Optional.of(book));
+        var service = new BookService(repository, mock(ReadingProgressRepository.class),
+                mock(BookmarkRepository.class), mock(BookHighlightRepository.class),
+                mock(BookListRepository.class), mock(CategoryService.class), mock(TagService.class),
+                authors, mock(OperationLogService.class));
+
+        var result = service.undoMetadataOrganization(3L, List.of(
+                change("title", "旧书名", "整理书名", null),
+                change("author", null, "整理作者", null),
+                change("tags", "2", "2,5", "douban")), user);
+
+        assertThat(result.conflicts()).containsExactly("title");
+        assertThat(result.restored()).containsExactly("author", "tags");
+        assertThat(book.getTitle()).isEqualTo("后续手工标题");
+        assertThat(book.getAuthor()).isNull();
+        assertThat(book.getTags()).containsExactly(previousTag);
+        assertThat(BookMetadataSources.read(book)).doesNotContainKey("author").containsEntry("tags", "douban");
+    }
+
+    private static BookService.MetadataChange change(String field, String before, String after, String source) {
+        return new BookService.MetadataChange(field, new BookService.MetadataState(before, before, source),
+                new BookService.MetadataState(after, after, "manual"));
     }
 
     @Test

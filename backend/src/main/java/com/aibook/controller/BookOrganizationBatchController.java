@@ -27,6 +27,8 @@ public class BookOrganizationBatchController {
 
     public record BatchApplyRequest(List<BookOrganizationBatchService.ApplySelection> selections) {}
 
+    public record BatchUndoRequest(List<Long> itemIds) {}
+
     @GetMapping
     public List<BookOrganizationBatchService.JobSummary> list(Authentication authentication) {
         return batches.list(users.findByUsername(authentication.getName()));
@@ -59,6 +61,18 @@ public class BookOrganizationBatchController {
     public List<BookOrganizationBatchService.ApplyOutcome> applyMany(
             Authentication authentication, @PathVariable Long jobId, @RequestBody BatchApplyRequest request) {
         return batches.applyMany(jobId, request.selections(), users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/undo")
+    public List<BookOrganizationBatchService.UndoOutcome> undoBatch(Authentication authentication,
+            @PathVariable Long jobId, @RequestBody BatchUndoRequest request) {
+        return batches.undoBatch(jobId, request.itemIds(), users.findByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/{jobId}/items/{itemId}/undo")
+    public BookOrganizationBatchService.UndoOutcome undo(Authentication authentication, @PathVariable Long jobId,
+            @PathVariable Long itemId) {
+        return batches.undo(jobId, itemId, users.findByUsername(authentication.getName()));
     }
 
     @PostMapping("/{jobId}/items/{itemId}/regenerate")

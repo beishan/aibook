@@ -55,4 +55,7 @@ public class BookOrganizationItem {
     private String suggestions;
 
     private String failure;
+
+    @Column(columnDefinition = "TEXT")
+    private String applicationAudit;
 }

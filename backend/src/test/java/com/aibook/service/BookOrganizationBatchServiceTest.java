@@ -33,7 +33,7 @@ class BookOrganizationBatchServiceTest {
     private final BookRepository books = mock(BookRepository.class);
     private final BookService bookService = mock(BookService.class);
     private final BookMetadataAiService ai = mock(BookMetadataAiService.class);
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     private final User user = User.builder().id(1L).build();
     private final TransactionTemplate transactions = mock(TransactionTemplate.class);
     private final BookOrganizationBatchService service = new BookOrganizationBatchService(
@@ -55,11 +55,24 @@ class BookOrganizationBatchServiceTest {
                 new BookMetadataAiService.Suggestion("author", null, "建议作者", "来源"))));
         when(items.lockOwned(4L, 2L, 1L)).thenReturn(Optional.of(item));
 
+        var change = new BookService.MetadataChange("title",
+                new BookService.MetadataState("原书名", "原书名", null),
+                new BookService.MetadataState("建议书名", "建议书名", "manual"));
+        when(bookService.applyMetadataOrganizationWithAudit(3L,
+                List.of(new BookService.MetadataEdit("title", "原书名", "建议书名")), user))
+                .thenReturn(new BookService.MetadataApplication(null, List.of(change)));
         String revision = showItems(item).getFirst().suggestionRevision();
         assertThat(service.apply(2L, 4L, revision, List.of("title"), user).status()).isEqualTo(Status.APPLIED);
         assertThat(service.apply(2L, 4L, revision, List.of("title"), user).status()).isEqualTo(Status.APPLIED);
-        verify(bookService).applyMetadataOrganization(3L,
+        verify(bookService).applyMetadataOrganizationWithAudit(3L,
                 List.of(new BookService.MetadataEdit("title", "原书名", "建议书名")), user);
+        when(bookService.undoMetadataOrganization(3L, List.of(change), user))
+                .thenReturn(new BookService.MetadataUndo(List.of("title"), List.of()));
+
+        assertThat(service.undo(2L, 4L, user).restored()).containsExactly("title");
+        assertThat(service.undo(2L, 4L, user).restored()).isEmpty();
+        assertThat(service.get(2L, user).items().getFirst().audit().getFirst().undoneAt()).isNotNull();
+        verify(bookService).undoMetadataOrganization(3L, List.of(change), user);
     }
 
     @Test
@@ -69,6 +82,9 @@ class BookOrganizationBatchServiceTest {
         String revision = showItems(stale, valid).get(1).suggestionRevision();
         when(items.lockOwned(4L, 2L, 1L)).thenReturn(Optional.of(stale));
         when(items.lockOwned(5L, 2L, 1L)).thenReturn(Optional.of(valid));
+        when(bookService.applyMetadataOrganizationWithAudit(6L,
+                List.of(new BookService.MetadataEdit("title", "原书名", "建议书名")), user))
+                .thenReturn(new BookService.MetadataApplication(null, List.of()));
         when(transactions.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(mock(TransactionStatus.class));
@@ -83,7 +99,7 @@ class BookOrganizationBatchServiceTest {
                         BookOrganizationBatchService.ApplyStatus.APPLIED);
         assertThat(stale.getStatus()).isEqualTo(Status.READY);
         assertThat(valid.getStatus()).isEqualTo(Status.APPLIED);
-        verify(bookService).applyMetadataOrganization(6L,
+        verify(bookService).applyMetadataOrganizationWithAudit(6L,
                 List.of(new BookService.MetadataEdit("title", "原书名", "建议书名")), user);
     }
 
