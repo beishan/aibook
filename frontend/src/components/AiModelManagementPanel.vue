@@ -4,7 +4,7 @@
       <h2>AI 模型</h2>
       <el-button :loading="loading" @click="refreshPage">刷新</el-button>
     </header>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" class="feedback-error" role="alert">{{ error }}</p>
     <p v-if="overview && !overview.configured">请先配置 Ollama 服务地址。</p>
     <p v-else-if="overview && !overview.reachable">当前无法连接 Ollama。</p>
     <div v-if="proxySettings" class="proxy-controls">
@@ -26,7 +26,7 @@
     <p v-if="overview?.defaultMetadataModel">
       当前整理模型：<code>{{ overview.defaultMetadataModel }}</code>
     </p>
-    <p v-if="success" role="status">{{ success }}</p>
+    <p v-if="success" class="feedback-success" role="status">{{ success }}</p>
     <ul v-if="overview" class="models">
       <li v-for="model in overview.catalog" :key="model.id">
         <div class="model-info">
@@ -34,39 +34,41 @@
           <span>{{ model.purpose }} · {{ installed(model.ollamaName) ? '已下载' : '未下载' }}</span>
           <code>{{ model.ollamaName }}</code>
         </div>
-        <el-button
-          v-if="!installed(model.ollamaName)"
-          :loading="starting === model.id"
-          :disabled="!overview.reachable || loading || !!starting || overview.download?.state === 'running'"
-          @click="start(model.id)"
-        >
-          {{ isRetry(model.id) ? '重试' : '下载' }}
-        </el-button>
-        <el-button
-          v-else-if="model.supportsMetadata && !isDefault(model.ollamaName)"
-          :loading="activating === model.id"
-          :disabled="!overview.reachable || loading || !!activating"
-          @click="activate(model.id)"
-        >
-          测试并设为默认
-        </el-button>
-        <el-tag v-else-if="isDefault(model.ollamaName)">默认整理模型</el-tag>
-        <el-button
-          v-if="proxySettings?.proxyId != null"
-          :disabled="proxySaving || !!testingProxy || savedProxyUnavailable || proxyDraft !== proxySettings.proxyId"
-          :loading="testingProxy === model.id"
-          @click="testProxy(model.id)"
-        >
-          测试下载源
-        </el-button>
-        <el-button
-          v-if="overview.download?.modelId === model.id && overview.download.state === 'running'"
-          :loading="cancelling === model.id"
-          :disabled="loading || !!cancelling"
-          @click="cancel(model.id)"
-        >
-          取消下载
-        </el-button>
+        <div class="model-actions">
+          <el-button
+            v-if="!installed(model.ollamaName)"
+            :loading="starting === model.id"
+            :disabled="!overview.reachable || loading || !!starting || overview.download?.state === 'running'"
+            @click="start(model.id)"
+          >
+            {{ isRetry(model.id) ? '重试' : '下载' }}
+          </el-button>
+          <el-button
+            v-else-if="model.supportsMetadata && !isDefault(model.ollamaName)"
+            :loading="activating === model.id"
+            :disabled="!overview.reachable || loading || !!activating"
+            @click="activate(model.id)"
+          >
+            测试并设为默认
+          </el-button>
+          <el-tag v-else-if="isDefault(model.ollamaName)">默认整理模型</el-tag>
+          <el-button
+            v-if="proxySettings?.proxyId != null"
+            :disabled="proxySaving || !!testingProxy || savedProxyUnavailable || proxyDraft !== proxySettings.proxyId"
+            :loading="testingProxy === model.id"
+            @click="testProxy(model.id)"
+          >
+            测试下载源
+          </el-button>
+          <el-button
+            v-if="overview.download?.modelId === model.id && overview.download.state === 'running'"
+            :loading="cancelling === model.id"
+            :disabled="loading || !!cancelling"
+            @click="cancel(model.id)"
+          >
+            取消下载
+          </el-button>
+        </div>
         <div v-if="overview.download?.modelId === model.id" class="download-state" role="status">
           {{ overview.download.message }}
           <el-progress v-if="overview.download.state === 'running' && overview.download.total > 0" :percentage="percentage(overview.download)" />
@@ -327,7 +329,11 @@ onUnmounted(() => {
 <style scoped>
 .model-management {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .model-management header,
@@ -336,7 +342,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--spacing-sm);
   flex-wrap: wrap;
 }
 
@@ -345,39 +351,106 @@ onUnmounted(() => {
 }
 
 .proxy-controls select {
+  min-width: 0;
   max-width: 100%;
+  min-height: 32px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background: var(--el-fill-color-blank);
+  color: var(--el-text-color-regular);
+  font: inherit;
+}
+
+.proxy-controls select:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
+.proxy-controls select:disabled {
+  color: var(--el-text-color-disabled);
+  background: var(--el-disabled-bg-color);
 }
 
 .model-management h2,
+.model-management h3,
 .model-management p {
   margin: 0;
 }
 
+.model-management h2 {
+  font-size: var(--font-size-xl);
+}
+
+.model-management h3 {
+  font-size: var(--font-size-base);
+}
+
+.model-management p,
+.model-info span,
+.model-info code,
+.download-history time {
+  color: var(--text-secondary);
+}
+
+.model-management .feedback-error {
+  color: var(--el-color-danger);
+}
+
+.model-management .feedback-success {
+  color: var(--el-color-success);
+}
+
 .models {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-sm);
   padding: 0;
   margin: 0;
   list-style: none;
 }
 
 .models li {
-  border: 1px solid var(--el-border-color);
-  padding: 12px;
-  border-radius: 8px;
+  border: 1px solid var(--border-color-light);
+  padding: var(--spacing-md);
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
 }
 
 .model-info {
   display: grid;
+  flex: 1 1 16rem;
   min-width: 0;
-  gap: 4px;
+  gap: var(--spacing-xs);
 }
 
-.model-info code {
-  overflow-wrap: anywhere;
+.model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.model-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .download-state {
   flex-basis: 100%;
+  min-width: 0;
+}
+
+.semantic-index,
+.download-history {
+  display: grid;
+  gap: var(--spacing-sm);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--border-color-light);
+}
+
+@media (max-width: 600px) {
+  .model-management {
+    padding: var(--spacing-md);
+  }
 }
 </style>
