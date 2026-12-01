@@ -210,13 +210,25 @@ openssl rand -base64 48
 git@github.com:beishan/aibook.git
 ```
 
-在 Jenkins 安装已修复分支列表权限校验问题的 [Git Parameter 插件](https://plugins.jenkins.io/git-parameter/)（例如 `462.463.v496a_59f698e5`，要求 Jenkins 2.479.3 或更高）。任务的 Branch Specifier 决定从哪个分支读取 Jenkinsfile。保持 `*/main` 时，需要等新版 Jenkinsfile 合入 main 才能注册发版分支参数。若要先在修复分支使用，可将 Branch Specifier 设为 `*/fix/backup-execution-cancel`，让任务从该分支加载新版 Jenkinsfile。实际部署分支仍以 `DEPLOY_BRANCH` 为准。
+本流水线使用 Scripted Pipeline。可在 Jenkins 2.516.3 环境试用，分支列表使用已修复权限校验问题的 [Git Parameter 插件](https://plugins.jenkins.io/git-parameter/)（例如 `462.463.v496a_59f698e5`，最低要求 Jenkins 2.479.3）。试用时将 Branch Specifier 设为 `*/fix/jenkins-scripted-pipeline`，从试用分支读取 Jenkinsfile。实际发版分支由构建参数决定。
 
-Jenkins 首次运行新版 Jenkinsfile 后会注册参数。之后打开「参数化构建」，在 `DEPLOY_BRANCH` 中搜索并选择 GitHub 远端分支。列表使用任务的 Git SCM 配置与凭据查询远端，默认选中 `main`。若列表报错或只出现默认项，检查 Jenkins 到 GitHub 的连接与 SCM 凭据。首次注册时未提供分支会发版 `main`。构建详情显示实际检出的分支、应用版本和提交号。
+在 Jenkins 任务的「Configure → General」勾选「Do not allow concurrent builds」，避免两个构建同时操作同一 NAS 实例。若需继续保留最近 20 个构建，在任务中打开「Discard old builds」，将最大保留数设为 20。
+
+勾选「This project is parameterized」，保留原任务的部署参数和值。新增或检查以下 Git Parameter 配置，保存后即可从「参数化构建」选分支：
+
+- Name：`DEPLOY_BRANCH`
+- Parameter Type：`Branch`
+- Branch Filter：`origin/(.+)`
+- Default Value：`main`
+- Selected Value：`DEFAULT`
+- Sort Mode：`ASCENDING`
+- Quick Filter：勾选
+
+列表使用任务的 Git SCM 配置与凭据查询 GitHub。若只出现默认项，检查 Jenkins 到 GitHub 的连接与凭据。未提供分支时流水线默认部署 `main`。试用此改动时选择 `fix/jenkins-scripted-pipeline`，构建详情会显示检出的分支、版本和提交号。
 
 发布任意分支都会更新同一 NAS 上的 `aibook` 实例，并使用现有数据卷。部署功能分支前请确认该分支的数据库兼容性。
 
-任务参数：
+下表是任务参数。新建任务时，`BOOKS_MOUNTS` 和 `FONT_MOUNTS` 使用多行文本，`AUTO_AUTHORIZE_BOOKS` 和 `SKIP_TESTS` 使用布尔参数，其余普通参数使用字符串。保留当前 NAS 所用的挂载路径和 GID。
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
@@ -240,14 +252,14 @@ Jenkins 首次运行新版 Jenkinsfile 后会注册参数。之后打开「参�
 
 非空 Jenkins 参数会覆盖 Secret file 中同名配置。`BOOKS_MOUNTS` 留空时会读取
 Secret file 中的单行分号格式，便于固定配置；临时发版也可以直接在 Jenkins
-多行输入框中调整。`BOOKS_MOUNTS` 和 `BOOKS_GIDS` 的下次构建默认值沿用上一次构建输入（包括失败的构建）；首次应用此更新时需重新填写一次。清空参数会清除下次默认值，但部署仍会回退读取 Secret file 中的对应配置，如需移除挂载也要清除该配置。字体参数的 Secret file 回退规则相同；`FONTS_PATH`、`FONTS_GID` 都留空
+多行输入框中调整。`BOOKS_MOUNTS` 和 `BOOKS_GIDS` 的默认值由任务配置管理。单次构建输入只用于该次构建。清空参数会回退读取 Secret file 中的对应配置，如需移除挂载也要清除该配置。字体参数的 Secret file 回退规则相同；`FONTS_PATH`、`FONTS_GID` 都留空
 时不会生成字体挂载，也不会出现 Compose 缺少变量的错误。端口被其他应用占用
 时，在执行构建时修改参数即可。
 
 ### 附加书库自动授权
 
 在 Jenkins 发版参数中填写 `BOOKS_MOUNTS` 和 `BOOKS_GIDS` 后，可勾选
-`AUTO_AUTHORIZE_BOOKS`。如果 Jenkins 构建页面尚未显示该选项，先运行一次包含新版 Jenkinsfile 的构建，等参数更新后再勾选发版。部署阶段使用临时容器在 Docker 守护进程所在主机访问
+`AUTO_AUTHORIZE_BOOKS`。如果 Jenkins 构建页面尚未显示该选项，先在任务配置中添加布尔参数。部署阶段使用临时容器在 Docker 守护进程所在主机访问
 附加书库；逐个检查目录所属的数字 GID，只有它等于 `BOOKS_GID` 或出现在
 `BOOKS_GIDS` 中且不为 0 时才授权。未填写模式的挂载仍为只读；临时授权容器
 需要写入 ACL，授权不改变书籍内容。主书库、字体目录和备份目录不在授权范围。
@@ -450,11 +462,7 @@ Nginx 通过容器服务名 `backend:8080` 访问后端，不使用 NAS 的映�
 
 ### GitHub 连接超时后 Stage View 只剩一个步骤
 
-流水线已经关闭 Declarative Pipeline 默认的隐藏检出，正式代码检出统一在命名的
-`Checkout` 阶段中执行。该阶段单次最多运行 10 分钟，GitHub 连接失败时最多自动
-尝试 3 次。因此，运行期网络抖动会显示为 `Checkout` 阶段失败或重试，后面的
-Validate、Backend Test、Build Images、Deploy 和 Public Health Check 阶段结构仍会
-保留，不会因为隐藏检出提前中断而只显示一个步骤。
+应用源码统一在命名的 `Checkout` 阶段检出。该阶段最多运行 10 分钟，失败时会清理工作区并重试，最多尝试 3 次。构建日志会显示当前检出的发版分支。
 
 使用 `Pipeline script from SCM` 时，Jenkins 在执行仓库中的 Jenkinsfile 之前，仍必须
 先从 SCM 读取 Jenkinsfile。这个启动检出发生在流水线代码生效之前，Jenkinsfile
