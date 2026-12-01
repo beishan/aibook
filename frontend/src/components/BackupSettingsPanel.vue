@@ -269,6 +269,15 @@
                 </td>
                 <td data-label="操作">
                   <button
+                    v-if="isExecutionActive(execution)"
+                    type="button"
+                    class="btn"
+                    :disabled="cancellingExecutionId !== null"
+                    @click="cancelExecution(execution)"
+                  >
+                    {{ cancellingExecutionId === execution.id ? '提交中…' : '取消备份' }}
+                  </button>
+                  <button
                     v-if="!isExecutionDeleted(execution)"
                     type="button"
                     class="btn btn-danger backup-execution-delete"
@@ -404,6 +413,15 @@
         </dl>
       </div>
       <template #footer>
+        <button
+          v-if="selectedExecution && isExecutionActive(selectedExecution)"
+          type="button"
+          class="btn"
+          :disabled="cancellingExecutionId !== null"
+          @click="cancelExecution(selectedExecution)"
+        >
+          {{ cancellingExecutionId === selectedExecution.id ? '提交中…' : '取消备份' }}
+        </button>
         <button type="button" class="btn" @click="executionDetailsVisible = false">关闭</button>
       </template>
     </el-dialog>
@@ -744,6 +762,27 @@ const removeTask = async (task: BackupTask) => {
   }
 }
 
+const cancellingExecutionId = ref<number | null>(null)
+
+const cancelExecution = async (execution: BackupExecution) => {
+  if (cancellingExecutionId.value !== null || !isExecutionActive(execution)) return
+  cancellingExecutionId.value = execution.id
+  try {
+    const accepted = await confirm(
+      '取消本次备份？已经生成的部分文件可能不完整，定时设置仍然生效。',
+      '取消备份',
+    )
+    if (!accepted) return
+    await backupApi.cancelExecution(execution.id)
+    message.success('已提交取消请求')
+    await refreshExecutions()
+  } catch (error: any) {
+    message.error(error.response?.data?.message || '取消备份失败，请稍后重试')
+  } finally {
+    cancellingExecutionId.value = null
+  }
+}
+
 const isExecutionActive = (execution: BackupExecution) =>
   ['QUEUED', 'RUNNING'].includes(execution.executionStatus || execution.status)
 
@@ -808,6 +847,7 @@ const statusLabel = (status: BackupExecution['status']) => ({
   RUNNING: '执行中',
   SUCCESS: '成功',
   FAILED: '失败',
+  CANCELLED: '已取消',
   DELETED: '已删除',
 })[status]
 const statusGlyph = (status: BackupExecution['status']) => ({
@@ -815,6 +855,7 @@ const statusGlyph = (status: BackupExecution['status']) => ({
   RUNNING: '↻',
   SUCCESS: '✓',
   FAILED: '!',
+  CANCELLED: '×',
   DELETED: '×',
 })[status]
 
@@ -823,6 +864,7 @@ const fallbackStage = (status: BackupExecution['status']) => ({
   RUNNING: '正在处理',
   SUCCESS: '备份完成',
   FAILED: '备份失败',
+  CANCELLED: '备份已取消',
   DELETED: '备份已删除',
 })[status]
 

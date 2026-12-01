@@ -78,6 +78,12 @@ public class BackupController {
         return ResponseEntity.accepted().body(backupService.runImmediately(request));
     }
 
+    @PostMapping("/executions/{id}/cancel")
+    public ResponseEntity<Void> cancelExecution(@PathVariable long id) {
+        backupService.cancelExecution(id);
+        return ResponseEntity.accepted().build();
+    }
+
     @DeleteMapping("/executions/{id}")
     public ResponseEntity<Void> deleteExecution(@PathVariable long id) {
         backupService.deleteExecution(id);

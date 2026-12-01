@@ -63,6 +63,8 @@ public class BackupExecution {
 
     private LocalDateTime finishedAt;
 
+    private LocalDateTime cancelledAt;
+
     private LocalDateTime deletedAt;
 
     @Column(columnDefinition = "TEXT")

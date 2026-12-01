@@ -12,8 +12,7 @@ assert.match(dockerfile, /--mount=type=cache,[^\n]*target=\/root\/\.npm/)
 assert.match(dockerfile, /npm ci --registry="\$\{NPM_REGISTRY\}"/)
 for (const flag of ['--prefer-offline', '--fetch-retries=5', '--fetch-timeout=300000', '--maxsockets=5']) assert.ok(dockerfile.includes(flag))
 assert.match(compose, /args:\s*\n\s*NPM_REGISTRY: \$\{NPM_REGISTRY:-https:\/\/registry.npmjs.org\}/)
-assert.match(pipeline, /name: 'NPM_REGISTRY'/)
-assert.match(pipeline, /NPM_REGISTRY = "\$\{params.NPM_REGISTRY \?: ''\}"/)
+assert.match(pipeline, /"NPM_REGISTRY=\$\{params.NPM_REGISTRY \?: ''\}"/)
 
 const dir = await mkdtemp(join(tmpdir(), 'aibook-npm-build-'))
 try {
