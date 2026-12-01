@@ -3,19 +3,26 @@ package com.aibook.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.aibook.dto.backup.BackupExecutionView;
+import com.aibook.dto.backup.BackupTaskRequest;
 import com.aibook.model.entity.BackupExecution;
 import com.aibook.repository.BackupExecutionRepository;
 import com.aibook.repository.BackupTaskRepository;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,6 +44,77 @@ class BackupServiceTest {
         service = new BackupService(mock(BackupTaskRepository.class), repository, config, Runnable::run);
         ReflectionTestUtils.setField(service, "backupPath", root.toString());
         ReflectionTestUtils.setField(service, "backupHostPath", root.toString());
+    }
+
+    @Test
+    void cancelledQueuedBackupDoesNotRunWhenExecutorTakesIt() throws Exception {
+        List<Runnable> queue = new ArrayList<>();
+        service = new BackupService(mock(BackupTaskRepository.class), repository, config, queue::add);
+        when(repository.saveAndFlush(any(BackupExecution.class))).thenAnswer(call -> {
+            BackupExecution execution = call.getArgument(0);
+            execution.setId(9L);
+            when(repository.findById(9L)).thenReturn(Optional.of(execution));
+            return execution;
+        });
+
+        service.runImmediately(new BackupTaskRequest(null, true, false, false, false, false, false, null));
+        service.cancelExecution(9L);
+        queue.getFirst().run();
+
+        BackupExecution execution = repository.findById(9L).orElseThrow();
+        assertThat(BackupExecutionView.from(execution).status()).isEqualTo("CANCELLED");
+        assertThat(execution.getOutputPath()).isNull();
+        verify(repository).save(execution);
+    }
+
+    @Test
+    void cancelsTheRunningDumpAndRetainsItsOutputLocation() throws Exception {
+        BackupExecution execution = new BackupExecution();
+        execution.setId(7L);
+        when(repository.findById(7L)).thenReturn(Optional.of(execution));
+        when(repository.saveAndFlush(any(BackupExecution.class))).thenAnswer(call -> {
+            BackupExecution submitted = call.getArgument(0);
+            submitted.setId(7L);
+            execution.setStatus(submitted.getStatus());
+            return submitted;
+        });
+        ReflectionTestUtils.setField(service, "jdbcUrl", "jdbc:postgresql://localhost:5432/aibook");
+        ReflectionTestUtils.setField(service, "databaseUser", "aibook");
+        ReflectionTestUtils.setField(service, "databasePassword", "test");
+        Process dump = mock(Process.class);
+        when(dump.getInputStream()).thenAnswer(call -> {
+            assertThat(execution.getStatus()).isEqualTo(BackupExecution.Status.RUNNING);
+            service.cancelExecution(7L);
+            return InputStream.nullInputStream();
+        });
+
+        service = spy(service);
+        doReturn(dump).when(service).startDump(any(ProcessBuilder.class));
+        service.runImmediately(new BackupTaskRequest(null, true, false, false, false, false, false, null));
+
+        verify(dump).destroyForcibly();
+        assertThat(BackupExecutionView.from(execution).status()).isEqualTo("CANCELLED");
+        assertThat(execution.getOutputPath()).startsWith(root.toString());
+    }
+
+    @Test
+    void staleRunningBackupCanBeCancelledButSuccessfulBackupIsPreserved() {
+        BackupExecution running = new BackupExecution();
+        running.setStatus(BackupExecution.Status.RUNNING);
+        when(repository.findById(1L)).thenReturn(Optional.of(running));
+        BackupExecution successful = new BackupExecution();
+        successful.setStatus(BackupExecution.Status.SUCCESS);
+        when(repository.findById(2L)).thenReturn(Optional.of(successful));
+
+        service.cancelExecution(1L);
+        service.cancelExecution(1L);
+        service.cancelExecution(2L);
+
+        assertThat(BackupExecutionView.from(running).status()).isEqualTo("CANCELLED");
+        assertThat(running.getFinishedAt()).isNotNull();
+        assertThat(BackupExecutionView.from(successful).status()).isEqualTo("SUCCESS");
+        verify(repository).save(running);
+        verify(repository, never()).save(successful);
     }
 
     private BackupExecution execution(LocalDateTime time) {

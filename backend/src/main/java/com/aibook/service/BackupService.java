@@ -31,6 +31,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -64,6 +66,18 @@ public class BackupService {
     private final SystemConfigService systemConfigService;
     @Qualifier("backupExecutor")
     private final Executor backupExecutor;
+    private final Map<Long, ExecutionControl> activeExecutions = new ConcurrentHashMap<>();
+
+    private static final class ExecutionControl {
+        private volatile boolean cancelled;
+        private boolean started;
+        private boolean finished;
+        private Process dump;
+
+        private void checkCancelled() {
+            if (cancelled) throw new CancellationException();
+        }
+    }
 
     public BackupService(
             BackupTaskRepository taskRepository,
@@ -455,7 +469,7 @@ public class BackupService {
         taskRepository.deleteById(id);
     }
 
-    public BackupExecutionView runTask(long id) {
+    public synchronized BackupExecutionView runTask(long id) {
         BackupTask task = taskRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "备份任务不存在"));
@@ -485,7 +499,7 @@ public class BackupService {
         }
     }
 
-    public BackupExecutionView runImmediately(BackupTaskRequest request) {
+    public synchronized BackupExecutionView runImmediately(BackupTaskRequest request) {
         if (request == null || !hasContent(request)) {
             throw new IllegalArgumentException("至少选择一种备份内容");
         }
@@ -503,13 +517,67 @@ public class BackupService {
     }
 
     private void submitExecution(BackupExecution execution, BackupTaskRequest config) {
+        long id = execution.getId();
+        ExecutionControl control = new ExecutionControl();
+        activeExecutions.put(id, control);
         try {
-            backupExecutor.execute(() -> perform(execution.getId(), config));
+            backupExecutor.execute(() -> {
+                try {
+                    synchronized (control) {
+                        if (control.cancelled) return;
+                        control.started = true;
+                    }
+                    perform(id, config, control);
+                } finally {
+                    activeExecutions.remove(id, control);
+                }
+            });
         } catch (RuntimeException exception) {
+            activeExecutions.remove(id, control);
             updateExecution(execution.getId(), BackupExecution.Status.FAILED,
                     "备份队列已满，无法启动任务", null,
                     exception.getMessage(), 0, 0);
         }
+    }
+
+    public synchronized void cancelExecution(long id) {
+        ExecutionControl control = activeExecutions.get(id);
+        if (control == null) {
+            // A restart loses the in-memory executor queue, but leaves its database records.
+            markCancelled(id, null, null, null);
+            return;
+        }
+        synchronized (control) {
+            if (control.finished || control.cancelled) return;
+            if (!control.started) {
+                markCancelled(id, null, null, null);
+            }
+            control.cancelled = true;
+            if (control.dump != null) {
+                control.dump.destroyForcibly();
+            }
+        }
+    }
+
+    private void markCancelled(long id, Path output, Long fileCount, Long totalBytes) {
+        BackupExecution execution = executionRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "备份执行记录不存在"));
+        if (execution.getStatus() != BackupExecution.Status.QUEUED
+                && execution.getStatus() != BackupExecution.Status.RUNNING) return;
+
+        LocalDateTime now = LocalDateTime.now();
+        execution.setCancelledAt(now);
+        execution.setFinishedAt(now);
+        // Keep the persisted status within the existing database enum constraint.
+        execution.setStatus(BackupExecution.Status.FAILED);
+        execution.setCurrentStage("备份已取消");
+        execution.setProgressDetail("本次备份已停止");
+        execution.setDetails("备份已取消；本次产生的文件可能不完整");
+        if (output != null) execution.setOutputPath(displayPath(output));
+        if (fileCount != null) execution.setFileCount(fileCount);
+        if (totalBytes != null) execution.setFileSizeBytes(totalBytes);
+        executionRepository.save(execution);
     }
 
     private void apply(BackupTask task, BackupTaskRequest request) {
@@ -559,7 +627,7 @@ public class BackupService {
                 task.isScheduleEnabled(), task.isEnabled(), task.getCronExpression());
     }
 
-    private void perform(long executionId, BackupTaskRequest config) {
+    private void perform(long executionId, BackupTaskRequest config, ExecutionControl control) {
         Path output = null;
         List<String> details = new ArrayList<>();
         long[] fileCount = {0};
@@ -569,6 +637,7 @@ public class BackupService {
         try {
             updateExecutionProgress(executionId, BackupExecution.Status.RUNNING,
                     "准备备份目录", "正在检查备份目录并创建执行目录", 0, 0, 0);
+            control.checkCancelled();
             ensureBackupPath();
             String stamp = LocalDateTime.now().format(RUN_STAMP);
             output = Files.createDirectories(Path.of(backupPath))
@@ -580,7 +649,7 @@ public class BackupService {
                         "pg_dump 正在导出；数据库导出期间无法准确估算百分比",
                         overallProgress(completedStages, 0, totalStages), fileCount[0], totalBytes[0]);
                 Path dump = output.resolve("database.dump");
-                dumpDatabase(dump);
+                dumpDatabase(dump, control);
                 long size = Files.size(dump);
                 fileCount[0]++;
                 totalBytes[0] += size;
@@ -593,7 +662,7 @@ public class BackupService {
             if (config.booksEnabled()) {
                 long beforeFiles = fileCount[0];
                 long beforeBytes = totalBytes[0];
-                copyDirectory(executionId, "复制书籍文件", Path.of(booksPath),
+                copyDirectory(executionId, control, "复制书籍文件", Path.of(booksPath),
                         output.resolve("books"), completedStages, totalStages, fileCount, totalBytes);
                 details.add("书籍文件：" + (fileCount[0] - beforeFiles) + " 个文件，"
                         + formatBytes(totalBytes[0] - beforeBytes));
@@ -602,7 +671,7 @@ public class BackupService {
             if (config.uploadsEnabled()) {
                 long beforeFiles = fileCount[0];
                 long beforeBytes = totalBytes[0];
-                copyDirectory(executionId, "复制用户上传文件", Path.of(uploadPath),
+                copyDirectory(executionId, control, "复制用户上传文件", Path.of(uploadPath),
                         output.resolve("uploads"), completedStages, totalStages, fileCount, totalBytes);
                 details.add("用户上传文件：" + (fileCount[0] - beforeFiles) + " 个文件，"
                         + formatBytes(totalBytes[0] - beforeBytes));
@@ -611,27 +680,36 @@ public class BackupService {
             if (config.crawlerDataEnabled()) {
                 long beforeFiles = fileCount[0];
                 long beforeBytes = totalBytes[0];
-                copyDirectory(executionId, "复制采集数据文件", Path.of(crawlerPath),
+                copyDirectory(executionId, control, "复制采集数据文件", Path.of(crawlerPath),
                         output.resolve("crawler-data"), completedStages, totalStages, fileCount, totalBytes);
                 details.add("采集数据文件：" + (fileCount[0] - beforeFiles) + " 个文件，"
                         + formatBytes(totalBytes[0] - beforeBytes));
                 completedStages++;
             }
-            updateExecution(executionId, BackupExecution.Status.SUCCESS,
-                    String.join("\n", details), displayPath(output), null, fileCount[0], totalBytes[0]);
-            writeManifest(output, config, details, fileCount[0], totalBytes[0]);
+            synchronized (control) {
+                control.checkCancelled();
+                writeManifest(output, config, details, fileCount[0], totalBytes[0]);
+                updateExecution(executionId, BackupExecution.Status.SUCCESS,
+                        String.join("\n", details), displayPath(output), null, fileCount[0], totalBytes[0]);
+                control.finished = true;
+            }
         } catch (Exception exception) {
-            log.error("备份任务执行失败 executionId={}", executionId, exception);
-            String error = exception.getMessage() == null
-                    ? exception.getClass().getSimpleName()
-                    : exception.getMessage();
-            details.add(error);
-            updateExecution(executionId, BackupExecution.Status.FAILED,
-                    String.join("\n", details),
-                    output == null ? null : displayPath(output),
-                    error,
-                    fileCount[0], totalBytes[0]);
-            if (output != null) writeManifest(output, config, details, fileCount[0], totalBytes[0]);
+            synchronized (control) {
+                if (control.cancelled) {
+                    markCancelled(executionId, output, fileCount[0], totalBytes[0]);
+                } else {
+                    log.error("备份任务执行失败 executionId={}", executionId, exception);
+                    String error = exception.getMessage() == null
+                            ? exception.getClass().getSimpleName()
+                            : exception.getMessage();
+                    details.add(error);
+                    if (output != null) writeManifest(output, config, details, fileCount[0], totalBytes[0]);
+                    updateExecution(executionId, BackupExecution.Status.FAILED,
+                            String.join("\n", details), output == null ? null : displayPath(output),
+                            error, fileCount[0], totalBytes[0]);
+                }
+                control.finished = true;
+            }
         }
     }
 
@@ -650,7 +728,7 @@ public class BackupService {
         return Math.min(99, (int) Math.floor(completed * 100 / totalStages));
     }
 
-    private void dumpDatabase(Path destination) throws IOException, InterruptedException {
+    private void dumpDatabase(Path destination, ExecutionControl control) throws IOException, InterruptedException {
         DatabaseAddress address = parseJdbcAddress(jdbcUrl);
         ProcessBuilder builder = new ProcessBuilder(
                 "pg_dump", "--format=custom", "--file=" + destination,
@@ -658,19 +736,36 @@ public class BackupService {
                 "--username=" + databaseUser, address.database());
         builder.environment().put("PGPASSWORD", databasePassword);
         builder.redirectErrorStream(true);
-        Process process = builder.start();
-        StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (output.length() < 16_000) output.append(line).append('\n');
+        Process process;
+        synchronized (control) {
+            control.checkCancelled();
+            process = startDump(builder);
+            control.dump = process;
+        }
+        try {
+            StringBuilder output = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (output.length() < 16_000) output.append(line).append('\n');
+                }
+            }
+            int exitCode = process.waitFor();
+            control.checkCancelled();
+            if (exitCode != 0) {
+                throw new IOException("pg_dump 失败，退出码 " + exitCode + ": " + output.toString().trim());
+            }
+        } finally {
+            synchronized (control) {
+                if (process.isAlive()) process.destroyForcibly();
+                control.dump = null;
             }
         }
-        int exitCode = process.waitFor();
-        if (exitCode != 0) {
-            throw new IOException("pg_dump 失败，退出码 " + exitCode + ": " + output.toString().trim());
-        }
+    }
+
+    Process startDump(ProcessBuilder builder) throws IOException {
+        return builder.start();
     }
 
     private DatabaseAddress parseJdbcAddress(String value) {
@@ -685,6 +780,7 @@ public class BackupService {
 
     private void copyDirectory(
             long executionId,
+            ExecutionControl control,
             String stage,
             Path source,
             Path destination,
@@ -696,9 +792,10 @@ public class BackupService {
             throw new IOException("源目录不存在或不可读：" + source);
         }
 
+        control.checkCancelled();
         ProgressReporter reporter = new ProgressReporter(
                 executionId, stage, completedStages, totalStages, fileCount, totalBytes);
-        DirectoryStats stats = scanDirectory(source, reporter);
+        DirectoryStats stats = scanDirectory(source, reporter, control);
         Files.createDirectories(destination);
         long[] copiedFileCount = {0};
         long[] copiedBytes = {0};
@@ -708,12 +805,14 @@ public class BackupService {
             @Override
             public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attrs)
                     throws IOException {
+                control.checkCancelled();
                 Files.createDirectories(destination.resolve(source.relativize(directory).toString()));
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                control.checkCancelled();
                 if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
                 Path target = destination.resolve(source.relativize(file).toString());
                 try (InputStream input = Files.newInputStream(file);
@@ -722,6 +821,7 @@ public class BackupService {
                     byte[] buffer = new byte[1024 * 1024];
                     int bytesRead;
                     while ((bytesRead = input.read(buffer)) != -1) {
+                        control.checkCancelled();
                         output.write(buffer, 0, bytesRead);
                         copiedBytes[0] += bytesRead;
                         totalBytes[0] += bytesRead;
@@ -739,14 +839,22 @@ public class BackupService {
         reporter.update(100, "复制完成，共 " + copiedFileCount[0] + " 个文件", true);
     }
 
-    private DirectoryStats scanDirectory(Path source, ProgressReporter reporter) throws IOException {
+    private DirectoryStats scanDirectory(Path source, ProgressReporter reporter, ExecutionControl control)
+            throws IOException {
         long[] fileCount = {0};
         long[] totalBytes = {0};
         long[] lastReportAt = {System.currentTimeMillis()};
         reporter.update(0, "正在扫描源目录以估算复制进度", true);
         Files.walkFileTree(source, new SimpleFileVisitor<>() {
             @Override
+            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                control.checkCancelled();
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                control.checkCancelled();
                 if (attributes.isRegularFile()) {
                     fileCount[0]++;
                     totalBytes[0] += attributes.size();

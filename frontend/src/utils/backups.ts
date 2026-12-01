@@ -21,8 +21,8 @@ export interface BackupExecution {
   id: number
   taskId: number | null
   taskName: string
-  status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'DELETED'
-  executionStatus: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED'
+  status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'DELETED'
+  executionStatus: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'CANCELLED'
   deletedAt: string | null
   deletionReason: string | null
   contents: string
@@ -73,6 +73,7 @@ export const backupApi = {
   executions: () => api
     .get<BackupExecution[]>('/api/system/backups/executions')
     .then(({ data }) => data),
+  cancelExecution: (id: number) => api.post(`/api/system/backups/executions/${id}/cancel`),
   deleteExecution: (id: number) => api.delete(`/api/system/backups/executions/${id}`),
   executionPage: (page: number, size = 20) => api
     .get<BackupExecutionPage>('/api/system/backups/executions/page', { params: { page, size } })
