@@ -1,6 +1,6 @@
 # 飞牛 NAS Jenkins 部署指南
 
-本文档用于将 `git@github.com:beishan/aibook.git` 的 `main` 分支部署到飞牛 NAS
+本文档用于将 `git@github.com:beishan/aibook.git` 的所选分支部署到飞牛 NAS
 上的 Docker。Jenkins 本身也运行在该 NAS 的 Docker 中，并且已经能够执行
 `docker` 命令和通过 SSH 拉取 GitHub 仓库。
 
@@ -8,7 +8,7 @@
 
 Jenkins Pipeline 会完成以下工作：
 
-1. 从 GitHub 检出 `main`。
+1. 从 GitHub 检出本次选择的发版分支，默认是 `main`。
 2. 运行后端测试。
 3. 构建带 Jenkins 构建号和 Git 提交号的前后端镜像。
 4. 使用 Docker Compose 更新服务。
@@ -210,10 +210,17 @@ openssl rand -base64 48
 git@github.com:beishan/aibook.git
 ```
 
+在 Jenkins 安装已修复分支列表权限校验问题的 [Git Parameter 插件](https://plugins.jenkins.io/git-parameter/)（例如 `462.463.v496a_59f698e5`，要求 Jenkins 2.479.3 或更高）。任务的 Branch Specifier 决定从哪个分支读取 Jenkinsfile。保持 `*/main` 时，需要等新版 Jenkinsfile 合入 main 才能注册发版分支参数。若要先在修复分支使用，可将 Branch Specifier 设为 `*/fix/backup-execution-cancel`，让任务从该分支加载新版 Jenkinsfile。实际部署分支仍以 `DEPLOY_BRANCH` 为准。
+
+Jenkins 首次运行新版 Jenkinsfile 后会注册参数。之后打开「参数化构建」，在 `DEPLOY_BRANCH` 中搜索并选择 GitHub 远端分支。列表使用任务的 Git SCM 配置与凭据查询远端，默认选中 `main`。若列表报错或只出现默认项，检查 Jenkins 到 GitHub 的连接与 SCM 凭据。首次注册时未提供分支会发版 `main`。构建详情显示实际检出的分支、应用版本和提交号。
+
+发布任意分支都会更新同一 NAS 上的 `aibook` 实例，并使用现有数据卷。部署功能分支前请确认该分支的数据库兼容性。
+
 任务参数：
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
+| `DEPLOY_BRANCH` | `main` | 从 GitHub 动态加载的发版分支，可搜索 |
 | `NPM_REGISTRY` | 留空 | 前端构建 npm 源；非空参数优先，其次 Secret file 配置，最后使用官方源 |
 | `NAS_HOST` | `192.168.31.155` | Jenkins 用于访问部署结果的 NAS 地址 |
 | `FRONTEND_PORT` | `8291` | Web 前端端口 |
