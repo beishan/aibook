@@ -11,6 +11,16 @@ pipeline {
     }
 
     parameters {
+        gitParameter(
+            name: 'DEPLOY_BRANCH',
+            type: 'PT_BRANCH',
+            branchFilter: 'origin/(.+)',
+            defaultValue: 'main',
+            selectedValue: 'DEFAULT',
+            sortMode: 'ASCENDING',
+            quickFilterEnabled: true,
+            description: '选择要构建并部署到当前 NAS 实例的 GitHub 分支'
+        )
         string(name: 'NAS_HOST', defaultValue: '192.168.31.155', description: '飞牛 NAS 局域网 IP 或域名')
         string(name: 'FRONTEND_PORT', defaultValue: '8291', description: '前端对外端口')
         string(name: 'BACKEND_PORT', defaultValue: '8292', description: '后端对外端口')
@@ -78,9 +88,9 @@ pipeline {
             }
             steps {
                 retry(3) {
-                    echo '正在从 GitHub 检出 main；连接失败时最多自动重试 3 次。'
+                    echo "正在从 GitHub 检出 ${params.DEPLOY_BRANCH ?: 'main'}；连接失败时最多自动重试 3 次。"
                     deleteDir()
-                    git branch: 'main', url: 'git@github.com:beishan/aibook.git'
+                    git branch: (params.DEPLOY_BRANCH ?: 'main'), url: 'git@github.com:beishan/aibook.git'
                 }
                 script {
                     def shortCommit = sh(
@@ -110,7 +120,7 @@ pipeline {
                     env.BACKEND_IMAGE = "aibook-backend:${env.RELEASE_TAG}"
                     env.FRONTEND_IMAGE = "aibook-frontend:${env.RELEASE_TAG}"
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ${abbreviatedSubject}"
-                    currentBuild.description = "版本 ${appVersion} · 提交 ${shortCommit}"
+                    currentBuild.description = "分支 ${params.DEPLOY_BRANCH ?: 'main'} · 版本 ${appVersion} · 提交 ${shortCommit}"
                 }
             }
         }
