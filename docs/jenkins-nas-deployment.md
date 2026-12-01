@@ -210,7 +210,7 @@ openssl rand -base64 48
 git@github.com:beishan/aibook.git
 ```
 
-本流水线使用 Scripted Pipeline。可在 Jenkins 2.516.3 环境试用，分支列表使用已修复权限校验问题的 [Git Parameter 插件](https://plugins.jenkins.io/git-parameter/)（例如 `462.463.v496a_59f698e5`，最低要求 Jenkins 2.479.3）。试用时将 Branch Specifier 设为 `*/fix/jenkins-scripted-pipeline`，从试用分支读取 Jenkinsfile。实际发版分支由构建参数决定。
+本流水线使用 Scripted Pipeline。可在 Jenkins 2.516.3 环境试用，分支列表使用已修复权限校验问题的 [Git Parameter 插件](https://plugins.jenkins.io/git-parameter/)（例如 `462.463.v496a_59f698e5`，最低要求 Jenkins 2.479.3）。将 Branch Specifier 设为 `*/main`，从主分支读取 Jenkinsfile。实际发版分支由构建参数决定。
 
 在 Jenkins 任务的「Configure → General」勾选「Do not allow concurrent builds」，避免两个构建同时操作同一 NAS 实例。若需继续保留最近 20 个构建，在任务中打开「Discard old builds」，将最大保留数设为 20。
 
@@ -224,7 +224,7 @@ git@github.com:beishan/aibook.git
 - Sort Mode：`ASCENDING`
 - Quick Filter：勾选
 
-列表使用任务的 Git SCM 配置与凭据查询 GitHub。若只出现默认项，检查 Jenkins 到 GitHub 的连接与凭据。未提供分支时流水线默认部署 `main`。试用此改动时选择 `fix/jenkins-scripted-pipeline`，构建详情会显示检出的分支、版本和提交号。
+列表使用任务的 Git SCM 配置与凭据查询 GitHub。若只出现默认项，检查 Jenkins 到 GitHub 的连接与凭据。未提供分支时流水线默认部署 `main`。构建详情会显示检出的分支、版本和提交号。
 
 发布任意分支都会更新同一 NAS 上的 `aibook` 实例，并使用现有数据卷。部署功能分支前请确认该分支的数据库兼容性。
 
