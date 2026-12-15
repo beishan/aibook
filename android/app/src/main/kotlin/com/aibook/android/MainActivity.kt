@@ -33,6 +33,14 @@ class MainActivity : ComponentActivity() {
         val accentColorFlow = locator.readerSettingsStore.accentColor
             .stateIn(lifecycleScope, SharingStarted.Eagerly, AccentColor.ORANGE)
 
+        val initialDebugRoute = if (
+            savedInstanceState == null && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        ) {
+            intent.getStringExtra("codex_preview_route").also { intent.removeExtra("codex_preview_route") }
+        } else {
+            null
+        }
+
         setContent {
             val appThemeMode by appThemeModeFlow.collectAsState()
             val accentColor by accentColorFlow.collectAsState()
@@ -54,11 +62,7 @@ class MainActivity : ComponentActivity() {
                 appThemeMode = appThemeMode,
                 accentColor = accentColor
             ) {
-                AiBookApp(
-                    initialDebugRoute = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                        intent.getStringExtra("codex_preview_route")
-                    } else null
-                )
+                AiBookApp(initialDebugRoute = initialDebugRoute)
             }
         }
     }

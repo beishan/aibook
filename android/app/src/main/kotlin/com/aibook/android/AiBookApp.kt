@@ -196,12 +196,15 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
                                     ) {
-                                        navController.navigate(tab.screen.route) {
-                                            popUpTo(navController.graph.startDestinationId) {
-                                                saveState = true
+                                        if (currentRoute != tab.screen.route) {
+                                            navController.navigate(tab.screen.route) {
+                                                popUpTo(navController.graph.startDestinationId) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                // The start destination may have saved another tab's stack.
+                                                restoreState = tab.screen != Screen.Shelf
                                             }
-                                            launchSingleTop = true
-                                            restoreState = true
                                         }
                                     },
                                 horizontalAlignment = Alignment.CenterHorizontally,
