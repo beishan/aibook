@@ -445,7 +445,7 @@ private fun DiscoveryHome(
 //        }
         item { SectionHeader("OPDS 数据源", "${state.connections.size} 个已配置") }
         item {
-            SoftCard {
+            SoftCard(elevation = 0.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.Schedule, contentDescription = null, tint = DesignTokens.Accent)
@@ -480,7 +480,7 @@ private fun DiscoveryHome(
         }
         if (state.connections.isEmpty()) {
             item {
-                SoftCard {
+                SoftCard(elevation = 0.dp) {
                     Text("还没有 OPDS 连接", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("添加数据源后，可在书城聚合浏览远程目录。", color = DesignTokens.SoftText)
                 }
@@ -512,7 +512,8 @@ private fun DiscoveryActionCard(
 ) {
     SoftCard(
         modifier = modifier.clickable(onClick = onClick),
-        color = accent.copy(alpha = 0.08f)
+        color = accent.copy(alpha = 0.08f),
+        elevation = 0.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -621,7 +622,7 @@ private fun OpdsConnectionCard(
     onShowError: () -> Unit,
     onDelete: () -> Unit
 ) {
-    SoftCard {
+    SoftCard(elevation = 0.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

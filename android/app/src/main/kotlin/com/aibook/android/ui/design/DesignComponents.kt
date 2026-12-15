@@ -105,6 +105,7 @@ fun SoftCard(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     contentPadding: Dp = DesignTokens.Space16,
+    elevation: Dp = DesignTokens.SoftShadow,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val containerColor = if (color == Color.Unspecified) MaterialTheme.colorScheme.surface else color
@@ -112,7 +113,7 @@ fun SoftCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(DesignTokens.CardRadius),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = DesignTokens.SoftShadow)
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation)
     ) {
         Column(Modifier.padding(contentPadding), content = content)
     }
