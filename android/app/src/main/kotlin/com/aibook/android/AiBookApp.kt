@@ -14,11 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LocalMall
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -88,11 +89,11 @@ private data class BottomTab(
 )
 
 private val bottomTabs = listOf(
-    BottomTab(Screen.Shelf, "书架", Icons.Default.Book),
-    BottomTab(Screen.Store, "本地书城", Icons.Default.LocalMall),
-    BottomTab(Screen.ServerLibrary, "云端书城", Icons.Default.Cloud),
-    BottomTab(Screen.Opds, "发现", Icons.Default.Explore),
-    BottomTab(Screen.Settings, "设置", Icons.Default.Settings)
+    BottomTab(Screen.Shelf, "书架", Icons.Outlined.MenuBook),
+    BottomTab(Screen.Store, "本地书城", Icons.Outlined.LocalLibrary),
+    BottomTab(Screen.ServerLibrary, "云端书城", Icons.Outlined.Cloud),
+    BottomTab(Screen.Opds, "发现", Icons.Outlined.Explore),
+    BottomTab(Screen.Settings, "设置", Icons.Outlined.Settings)
 )
 
 @Composable
@@ -206,18 +207,22 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                                            RoundedCornerShape(DesignTokens.RadiusLarge)
-                                        )
-                                        .padding(horizontal = 18.dp, vertical = 4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(tab.icon, contentDescription = tab.label, tint = color)
+                                val pill = when {
+                                    !selected -> androidx.compose.ui.graphics.Color.Transparent
+                                    tab.screen == Screen.ServerLibrary && MaterialTheme.colorScheme.surface.luminance() > 0.5f ->
+                                        androidx.compose.ui.graphics.Color(0xFFDDE3CC)
+                                    else -> MaterialTheme.colorScheme.primaryContainer
                                 }
-                                Text(tab.label, color = color, style = MaterialTheme.typography.labelSmall)
+                                Column(
+                                    modifier = Modifier
+                                        .background(pill, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(tab.icon, contentDescription = null, tint = color)
+                                    Text(tab.label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
                             }
                         }
                     }

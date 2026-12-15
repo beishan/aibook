@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -44,17 +45,18 @@ fun SlidingSegmentedControl(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    icons: List<ImageVector>? = null
+    icons: List<ImageVector>? = null,
+    indicatorColor: Color = MaterialTheme.colorScheme.primaryContainer
 ) {
     if (options.isEmpty()) return
-    val shape = RoundedCornerShape(DesignTokens.RadiusMedium)
+    val shape = RoundedCornerShape(24.dp)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .height(if (icons == null) 50.dp else 44.dp)
+            .height(44.dp)
             .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / options.size
@@ -68,7 +70,7 @@ fun SlidingSegmentedControl(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(DesignTokens.RadiusSmall))
+                .background(indicatorColor, RoundedCornerShape(22.dp))
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, label ->

@@ -3,6 +3,8 @@ package com.aibook.android.feature.store
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -124,13 +127,22 @@ fun BookStoreScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var managementMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var shelfRemovalBook by remember { mutableStateOf<StoreBook?>(null) }
     val filteredBooks = remember(uiState.books, sort) {
         uiState.books.filter { it.kind == StoreItemKind.LOCAL }.sortedWith(sort.comparator)
     }
     val localBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL }
     val selectedLocalBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL && it.id in selectedIds }
     val allLocalSelected = localBooks.isNotEmpty() && localBooks.all { it.id in selectedIds }
+    val openOrSelect: (StoreBook) -> Unit = { book ->
+        if (!managementMode) onBookClick(book.id)
+        else selectedIds = if (book.id in selectedIds) selectedIds - book.id else selectedIds + book.id
+    }
+    val beginSelection: (StoreBook) -> Unit = { book ->
+        if (!managementMode) {
+            selectedIds = setOf(book.id)
+            managementMode = true
+        }
+    }
     DesignPage(
         title = if (managementMode) "已选 ${selectedLocalBooks.size} 本" else "本地书城",
         modifier = Modifier.fillMaxSize(),
@@ -138,11 +150,11 @@ fun BookStoreScreen(
             IconButton(onClick = onSearchClick) {
                 Icon(Icons.Default.Search, contentDescription = "搜索本地书籍")
             }
-            TextButton(onClick = {
-                managementMode = !managementMode
-                selectedIds = emptySet()
-            }) {
-                Text(if (managementMode) "完成" else "管理")
+            if (managementMode) {
+                TextButton(onClick = {
+                    managementMode = false
+                    selectedIds = emptySet()
+                }) { Text("完成") }
             }
         }
     ) {
@@ -229,21 +241,11 @@ fun BookStoreScreen(
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         gridItems(filteredBooks) { book ->
-                            StoreBookCard(
+                            LocalCatalogTile(
                                 book = book,
-                                downloading = actionState.downloadTasks[book.id]?.status in setOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING),
-                                managementMode = managementMode,
-                                selected = book.id in selectedIds,
-                                onBookClick = {
-                                    if (managementMode && it.kind == StoreItemKind.LOCAL) {
-                                        selectedIds = toggleSelection(selectedIds, it.id)
-                                    } else {
-                                        onBookClick(it.id)
-                                    }
-                                },
-                                onDownloadClick = viewModel::downloadRemoteBook,
-                                onLocalShelfClick = viewModel::addLocalBookToShelf,
-                                onLocalShelfRemoveClick = { shelfRemovalBook = it }
+                                selected = if (managementMode) book.id in selectedIds else null,
+                                onClick = { openOrSelect(book) },
+                                onLongClick = { beginSelection(book) }
                             )
                         }
                     }
@@ -256,21 +258,12 @@ fun BookStoreScreen(
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(filteredBooks) { book ->
-                            StoreListItem(
+                            LocalCatalogTile(
                                 book = book,
-                                downloading = actionState.downloadTasks[book.id]?.status in setOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING),
-                                managementMode = managementMode,
-                                selected = book.id in selectedIds,
-                                onBookClick = {
-                                    if (managementMode && it.kind == StoreItemKind.LOCAL) {
-                                        selectedIds = toggleSelection(selectedIds, it.id)
-                                    } else {
-                                        onBookClick(it.id)
-                                    }
-                                },
-                                onDownloadClick = viewModel::downloadRemoteBook,
-                                onLocalShelfClick = viewModel::addLocalBookToShelf,
-                                onLocalShelfRemoveClick = { shelfRemovalBook = it }
+                                listMode = true,
+                                selected = if (managementMode) book.id in selectedIds else null,
+                                onClick = { openOrSelect(book) },
+                                onLongClick = { beginSelection(book) }
                             )
                         }
                     }
@@ -285,28 +278,6 @@ fun BookStoreScreen(
         }
     }
 
-    shelfRemovalBook?.let { book ->
-        AlertDialog(
-            onDismissRequest = { shelfRemovalBook = null },
-            title = { Text("移出书架", fontWeight = FontWeight.Bold) },
-            text = { Text("确定要将《${book.title}》移出书架吗？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.removeLocalBookFromShelf(book)
-                        shelfRemovalBook = null
-                    }
-                ) { Text("移出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { shelfRemovalBook = null }) { Text("取消") }
-            }
-        )
-    }
-}
-
-private fun toggleSelection(selectedIds: Set<String>, id: String): Set<String> {
-    return if (id in selectedIds) selectedIds - id else selectedIds + id
 }
 
 @Composable
@@ -1240,110 +1211,55 @@ private fun CategorySourceBadge(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StoreBookCard(
+private fun LocalCatalogTile(
     book: StoreBook,
-    downloading: Boolean,
-    managementMode: Boolean,
-    selected: Boolean,
-    onBookClick: (StoreBook) -> Unit = {},
-    onDownloadClick: (StoreBook) -> Unit = {},
-    onLocalShelfClick: (StoreBook) -> Unit = {},
-    onLocalShelfRemoveClick: (StoreBook) -> Unit = {}
+    selected: Boolean?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    listMode: Boolean = false
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onBookClick(book) },
-        shape = RoundedCornerShape(DesignTokens.CardRadius),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = DesignTokens.SoftShadow)
-    ) {
+    val modifier = Modifier.fillMaxWidth().combinedClickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onClick,
+        onLongClick = onLongClick
+    )
+    if (listMode) {
         Column {
-            Box {
-                BookCover(
-                    title = book.title,
-                    modifier = Modifier.fillMaxWidth(),
-                    width = null,
-                    height = 168.dp,
-                    imageUri = book.coverUri,
-                    brush = Brush.verticalGradient(listOf(titleColor(book.title), Color(0xFF1C1B18)))
-                )
-                Text(
-                    text = "⋮",
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(bottomStart = 14.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = DesignTokens.TextPrimary
-                )
-                if (managementMode && book.kind == StoreItemKind.LOCAL) {
-                    StoreSelectionMark(
-                        selected = selected,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.padding(DesignTokens.Space12),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier.padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = book.title,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = book.author,
-                    color = DesignTokens.SoftText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "${book.format.uppercase()}  |  ${book.sourceName}",
-                    color = DesignTokens.SoftText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall
-                )
-                val actionLabel = when {
-                    book.kind == StoreItemKind.LOCAL && book.shelved -> "✓  已在书架"
-                    book.kind == StoreItemKind.LOCAL -> "加入书架"
-                    book.isDownloaded -> "✓  已下载"
-                    downloading -> "下载中…"
-                    else -> "下载到书架"
+                BookCover(book.title, width = 54.dp, height = 81.dp, imageUri = book.coverUri)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    Text(book.author, color = DesignTokens.SoftText, maxLines = 1)
+                    Text(book.format.uppercase(), style = MaterialTheme.typography.labelMedium)
                 }
-                Button(
-                    onClick = {
-                        when {
-                            book.kind == StoreItemKind.LOCAL && book.shelved -> onLocalShelfRemoveClick(book)
-                            book.kind == StoreItemKind.LOCAL -> onLocalShelfClick(book)
-                            !book.isDownloaded && !downloading -> onDownloadClick(book)
-                        }
-                    },
-                    enabled = !managementMode && !downloading,
-                    modifier = Modifier.fillMaxWidth().height(38.dp),
-                    shape = RoundedCornerShape(DesignTokens.RadiusSmall),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (book.shelved || book.isDownloaded) DesignTokens.WarmCard else DesignTokens.Accent,
-                        contentColor = if (book.shelved || book.isDownloaded) DesignTokens.AccentDark else Color.White,
-                        disabledContainerColor = DesignTokens.WarmCard,
-                        disabledContentColor = DesignTokens.SoftText
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) {
-                    Text(actionLabel, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                if (selected != null) StoreSelectionMark(selected, Modifier)
+            }
+            androidx.compose.material3.HorizontalDivider(color = DesignTokens.Hairline)
+        }
+    } else {
+        BoxWithConstraints(modifier) {
+            val coverHeight = maxWidth * 1.5f
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box {
+                    BookCover(
+                        title = book.title,
+                        width = null,
+                        height = coverHeight,
+                        imageUri = book.coverUri,
+                        brush = Brush.verticalGradient(listOf(titleColor(book.title), Color(0xFF1C1B18)))
+                    )
+                    if (selected != null) StoreSelectionMark(selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                 }
+                Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                Text(book.format.uppercase(), color = DesignTokens.SoftText, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

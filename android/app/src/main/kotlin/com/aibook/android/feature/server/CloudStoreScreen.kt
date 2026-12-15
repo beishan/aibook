@@ -6,6 +6,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,13 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
@@ -65,6 +66,7 @@ import com.aibook.android.core.network.api.PersonalLibraryHome
 import com.aibook.android.core.network.api.dto.BookDTO
 import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.ui.design.SoftCard
@@ -81,7 +83,7 @@ private data class CloudContent(
     val home: PersonalLibraryHome? = null
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CloudStoreScreen(
     onConnect: () -> Unit,
@@ -274,50 +276,64 @@ fun CloudStoreScreen(
                                 options = tabs,
                                 selectedIndex = tab,
                                 onSelected = { tab = it; filterOpen = false },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                indicatorColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+                                    Color(0xFFDDE3CC)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                }
                             )
                             if (tab == 0 && libraryId == null) {
                                 Box {
-                                    IconButton(onClick = { filterOpen = true }) {
-                                        Icon(Icons.Default.FilterList, "筛选")
-                                    }
-                                    DropdownMenu(expanded = filterOpen, onDismissRequest = { filterOpen = false }) {
-                                        var filterSection by remember { mutableIntStateOf(0) }
-                                        SlidingSegmentedControl(
-                                            options = listOf("分类", "格式", "显示"),
-                                            selectedIndex = filterSection,
-                                            onSelected = { filterSection = it },
-                                            modifier = Modifier.padding(horizontal = 8.dp)
-                                        )
-                                        when (filterSection) {
-                                            0 -> {
-                                                DropdownMenuItem(text = { Text("全部分类") }, onClick = { categoryId = null; filterOpen = false })
-                                                if (categoryError) DropdownMenuItem(text = { Text("分类加载失败") }, enabled = false, onClick = {})
+                                    TextButton(onClick = { filterOpen = !filterOpen }) { Text("筛选") }
+                                    DropdownMenu(
+                                        expanded = filterOpen,
+                                        onDismissRequest = { filterOpen = false },
+                                        modifier = Modifier.widthIn(min = 266.dp, max = 310.dp)
+                                    ) {
+                                        Column(
+                                            Modifier.padding(horizontal = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("筛选书库", style = MaterialTheme.typography.titleMedium)
+                                                TextButton(onClick = {
+                                                    categoryId = null
+                                                    format = null
+                                                    byTitle = false
+                                                }) { Text("重置") }
+                                            }
+                                            Text("分类", style = MaterialTheme.typography.labelMedium)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FilterChip(categoryId == null, { categoryId = null }, label = { Text("全部") })
                                                 categories.forEach { category ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(if (category.id == categoryId) "✓ ${category.name}" else category.name) },
-                                                        onClick = { categoryId = category.id; filterOpen = false }
+                                                    FilterChip(
+                                                        categoryId == category.id,
+                                                        { categoryId = category.id },
+                                                        label = { Text(category.name, maxLines = 1) }
                                                     )
                                                 }
                                             }
-                                            1 -> listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
-                                                DropdownMenuItem(
-                                                    text = { Text((if (format == value) "✓ " else "") + (value ?: "全部格式")) },
-                                                    onClick = { format = value; filterOpen = false }
-                                                )
+                                            if (categoryError) Text("分类加载失败", style = MaterialTheme.typography.labelSmall)
+                                            Text("格式", style = MaterialTheme.typography.labelMedium)
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
+                                                    FilterChip(format == value, { format = value }, label = { Text(value ?: "全部") })
+                                                }
                                             }
-                                            else -> {
-                                                DropdownMenuItem(
-                                                    text = { Text(if (byTitle) "改为最近入库" else "改为按书名排序") },
-                                                    onClick = { byTitle = !byTitle; filterOpen = false }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(if (listMode) "切换网格" else "切换列表") },
-                                                    leadingIcon = {
-                                                        Icon(if (listMode) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList, null)
-                                                    },
-                                                    onClick = { listMode = !listMode; filterOpen = false }
-                                                )
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TextButton(onClick = { byTitle = !byTitle }) {
+                                                    Text(if (byTitle) "按书名 ▾" else "最近入库 ▾")
+                                                }
+                                                BookLayoutSwitch(if (listMode) 1 else 0, onSelected = { listMode = it == 1 })
                                             }
                                         }
                                     }

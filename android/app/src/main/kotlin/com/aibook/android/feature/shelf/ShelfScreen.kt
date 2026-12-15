@@ -288,25 +288,27 @@ fun ShelfScreen(
                     )
                 }
             }
-            if (hasBooks) {
-                if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
-                    item {
-                        ContinueReadingHero(
-                            book = featuredBook,
-                            onReadClick = {
-                                featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
-                            }
-                        )
-                    }
+            if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
+                item {
+                    ContinueReadingHero(
+                        book = featuredBook,
+                        onReadClick = {
+                            featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
+                        }
+                    )
                 }
-                if (!state.managementMode && state.folders.isNotEmpty()) {
-                    item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
+            }
+            if (!state.managementMode) {
+                item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
+                if (state.folders.isNotEmpty()) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.folders, key = { it.id }) { folder ->
-                                SoftCard(
-                                    modifier = Modifier.width(110.dp).clickable { onFolderClick(folder.id) },
-                                    contentPadding = 10.dp
+                                Column(
+                                    modifier = Modifier.width(104.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                        .clickable { onFolderClick(folder.id) }
+                                        .padding(10.dp)
                                 ) {
                                     Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
