@@ -50,6 +50,8 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -144,155 +146,163 @@ fun BookDetailScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DesignTokens.PagePadding),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-    ) {
-        BookDetailTopBar(
-            favorite = currentBook?.favorite == true,
-            onBack = onBack,
-            onShare = { currentBook?.let { actionMessage = shareBook(context, it) } },
-            onFavorite = { currentBook?.let { viewModel.setFavorite(it.id, !it.favorite) } },
-            onMore = { showMore = true }
-        )
-        DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-            DropdownMenuItem(
-                text = { Text("可用版本 / 来源") },
-                leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
-                onClick = { showMore = false; onSourcesClick() }
-            )
-            DropdownMenuItem(
-                text = { Text("编辑元数据") },
-                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                onClick = { showMore = false; showEdit = true }
-            )
-            if (currentBook != null && !File(currentBook.uri).isFile) {
-                DropdownMenuItem(
-                    text = { Text("重新定位文件") },
-                    leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
-                    onClick = { showMore = false; relocatePicker.launch(supportedBookMimeTypes) }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("替换封面") },
-                leadingIcon = { Icon(Icons.Default.Image, null) },
-                onClick = { showMore = false; coverPicker.launch("image/*") }
-            )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("删除或移出") },
-                leadingIcon = { Icon(Icons.Default.Delete, null) },
-                onClick = { showMore = false; showDelete = true }
-            )
-        }
-
-        if (currentBook == null) {
-            Text("加载中…")
-            return@Column
-        }
-
-        actionMessage?.let { message ->
-            SoftCard(color = Color.White) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(message, modifier = Modifier.weight(1f), color = DesignTokens.SoftText)
-                    Text("关闭", color = DesignTokens.Accent, modifier = Modifier.clickable { actionMessage = null })
+    Scaffold(
+        bottomBar = {
+            currentBook?.let { active ->
+                Surface {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.PagePadding, vertical = 8.dp)) {
+                        Button(
+                            onClick = onReadClick,
+                            enabled = File(active.uri).isFile,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (active.progress.percent > 0f) "继续阅读" else "开始阅读")
+                        }
+                    }
                 }
             }
         }
-
-        val fileMissing = !File(currentBook.uri).isFile
-        if (fileMissing) {
-            SoftCard(color = Color(0xFFFFF0EE)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("书籍文件已丢失", color = Color(0xFFB44A35), fontWeight = FontWeight.Bold)
-                    Text("请选择原书文件进行修复。书籍 ID、阅读进度、书签、批注和元数据都会保留。", color = DesignTokens.SoftText)
-                    Text(
-                        if (isRelocating) "正在校验并复制…" else "重新定位文件",
-                        modifier = Modifier
-                            .clickable(enabled = !isRelocating) { relocatePicker.launch(supportedBookMimeTypes) }
-                            .padding(vertical = 6.dp),
-                        color = DesignTokens.Accent,
-                        fontWeight = FontWeight.Bold
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = DesignTokens.PagePadding),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
+        ) {
+            BookDetailTopBar(
+                favorite = currentBook?.favorite == true,
+                onBack = onBack,
+                onShare = { currentBook?.let { actionMessage = shareBook(context, it) } },
+                onFavorite = { currentBook?.let { viewModel.setFavorite(it.id, !it.favorite) } },
+                onMore = { showMore = true }
+            )
+            DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
+                DropdownMenuItem(
+                    text = { Text("可用版本 / 来源") },
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                    onClick = { showMore = false; onSourcesClick() }
+                )
+                DropdownMenuItem(
+                    text = { Text("编辑元数据") },
+                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                    onClick = { showMore = false; showEdit = true }
+                )
+                if (currentBook != null && !File(currentBook.uri).isFile) {
+                    DropdownMenuItem(
+                        text = { Text("重新定位文件") },
+                        leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                        onClick = { showMore = false; relocatePicker.launch(supportedBookMimeTypes) }
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text("替换封面") },
+                    leadingIcon = { Icon(Icons.Default.Image, null) },
+                    onClick = { showMore = false; coverPicker.launch("image/*") }
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("删除或移出") },
+                    leadingIcon = { Icon(Icons.Default.Delete, null) },
+                    onClick = { showMore = false; showDelete = true }
+                )
             }
-        }
 
-        val chapterTitles by produceState<List<String>>(emptyList(), currentBook.id, currentBook.description) {
-            value = if (currentBook.description.isNullOrBlank()) withContext(Dispatchers.IO) { loadChapterTitles(currentBook) } else emptyList()
-        }
-        val fileStats by produceState<BookFileStats?>(null, currentBook.id, currentBook.uri) {
-            value = repository.bookFileStats(currentBook)
-        }
+            if (currentBook == null) {
+                Text("加载中…")
+                return@Column
+            }
 
-        val progressPercent = (currentBook.progress.percent * 100).toInt()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space16),
-            verticalAlignment = Alignment.Top
-        ) {
-            BookCover(title = currentBook.title, width = 132.dp, height = 204.dp, imageUri = currentBook.coverUri)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                Text(currentBook.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(currentBook.author ?: "未知作者", style = MaterialTheme.typography.titleMedium, color = DesignTokens.TextPrimary)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                    items(currentBook.tags.take(3).ifEmpty { listOf(currentBook.format.displayName) }) { DetailTag(it) }
+            actionMessage?.let { message ->
+                SoftCard(color = Color.White) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(message, modifier = Modifier.weight(1f), color = DesignTokens.SoftText)
+                        Text("关闭", color = DesignTokens.Accent, modifier = Modifier.clickable { actionMessage = null })
+                    }
                 }
-                Text(
-                    listOfNotNull(
-                        "$progressPercent%",
-                        currentBook.progress.chapterTitle ?: currentBook.progress.positionLabel,
-                        readingDurationLabel(currentBook.readingDurationSeconds).takeIf { currentBook.readingDurationSeconds > 0 }
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                WarmProgress(currentBook.progress.percent, Modifier.fillMaxWidth())
-                DetailPrimaryButton(
-                    label = if (progressPercent > 0) "继续阅读 · $progressPercent%" else "开始阅读",
-                    enabled = !fileMissing,
-                    onClick = onReadClick
-                )
             }
-        }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-            DetailActionButton(
-                icon = if (currentBook.shelved) Icons.Default.Check else Icons.AutoMirrored.Filled.MenuBook,
-                label = if (currentBook.shelved) "已在书架" else "加入书架",
-                selected = currentBook.shelved,
-                onClick = { viewModel.toggleShelved(currentBook.id, !currentBook.shelved) }
+            val fileMissing = !File(currentBook.uri).isFile
+            if (fileMissing) {
+                SoftCard(color = Color(0xFFFFF0EE)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("书籍文件已丢失", color = Color(0xFFB44A35), fontWeight = FontWeight.Bold)
+                        Text("请选择原书文件进行修复。书籍 ID、阅读进度、书签、批注和元数据都会保留。", color = DesignTokens.SoftText)
+                        Text(
+                            if (isRelocating) "正在校验并复制…" else "重新定位文件",
+                            modifier = Modifier
+                                .clickable(enabled = !isRelocating) { relocatePicker.launch(supportedBookMimeTypes) }
+                                .padding(vertical = 6.dp),
+                            color = DesignTokens.Accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            val chapterTitles by produceState<List<String>>(emptyList(), currentBook.id, currentBook.description) {
+                value = if (currentBook.description.isNullOrBlank()) withContext(Dispatchers.IO) { loadChapterTitles(currentBook) } else emptyList()
+            }
+            val fileStats by produceState<BookFileStats?>(null, currentBook.id, currentBook.uri) {
+                value = repository.bookFileStats(currentBook)
+            }
+
+            val progressPercent = (currentBook.progress.percent * 100).toInt()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space16),
+                verticalAlignment = Alignment.Top
+            ) {
+                BookCover(title = currentBook.title, width = 106.dp, height = 159.dp, imageUri = currentBook.coverUri)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
+                    Text(currentBook.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(currentBook.author ?: "未知作者", style = MaterialTheme.typography.titleMedium, color = DesignTokens.TextPrimary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
+                        items(currentBook.tags.take(3).ifEmpty { listOf(currentBook.format.displayName) }) { DetailTag(it) }
+                    }
+                    Text(
+                        listOfNotNull(
+                            "$progressPercent%",
+                            currentBook.progress.chapterTitle ?: currentBook.progress.positionLabel,
+                            readingDurationLabel(currentBook.readingDurationSeconds).takeIf { currentBook.readingDurationSeconds > 0 }
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    WarmProgress(currentBook.progress.percent, Modifier.fillMaxWidth())
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
+                DetailActionButton(
+                    icon = if (currentBook.shelved) Icons.Default.Check else Icons.AutoMirrored.Filled.MenuBook,
+                    label = if (currentBook.shelved) "移出书架" else "加入书架",
+                    selected = currentBook.shelved,
+                    onClick = { viewModel.toggleShelved(currentBook.id, !currentBook.shelved) }
+                )
+
+            }
+
+            val description = when {
+                !currentBook.description.isNullOrBlank() -> currentBook.description.orEmpty()
+                chapterTitles.isNotEmpty() -> chapterTitles.take(5).joinToString("\n")
+                else -> "暂无简介，可通过右上角菜单编辑书籍信息。"
+            }
+            DetailIntroduction(description)
+
+            DetailInfoCard(
+                items = listOf(
+                    DetailInfoItem("作者", currentBook.author ?: "未知作者", Icons.Default.Person),
+                    DetailInfoItem("格式", currentBook.format.displayName, Icons.Default.Description),
+                    DetailInfoItem("大小", fileSizeLabel(fileStats?.fileSizeBytes), Icons.Default.Storage),
+                    DetailInfoItem("文件路径", currentBook.uri, Icons.Default.FolderOpen),
+                    DetailInfoItem("来源", "本地文件", Icons.AutoMirrored.Filled.MenuBook)
+                )
             )
-            DetailActionButton(
-                icon = if (currentBook.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                label = if (currentBook.favorite) "已收藏" else "收藏",
-                selected = currentBook.favorite,
-                onClick = { viewModel.setFavorite(currentBook.id, !currentBook.favorite) }
-            )
+
+            val versions = relatedVersions(currentBook, allBooks)
+            val related = relatedBooks(currentBook, allBooks, versions.map { it.id }.toSet())
+            if (versions.isNotEmpty()) BookRelationSection("关联版本", versions, onRelatedBookClick)
+            if (related.isNotEmpty()) BookRelationSection("相关书籍", related, onRelatedBookClick)
+
+            Spacer(Modifier.height(DesignTokens.Space24))
         }
-
-        val description = when {
-            !currentBook.description.isNullOrBlank() -> currentBook.description.orEmpty()
-            chapterTitles.isNotEmpty() -> chapterTitles.take(5).joinToString("\n")
-            else -> "暂无简介，可通过右上角菜单编辑书籍信息。"
-        }
-        DetailIntroduction(description)
-
-        DetailInfoCard(
-            items = listOf(
-                DetailInfoItem("作者", currentBook.author ?: "未知作者", Icons.Default.Person),
-                DetailInfoItem("格式", currentBook.format.displayName, Icons.Default.Description),
-                DetailInfoItem("大小", fileSizeLabel(fileStats?.fileSizeBytes), Icons.Default.Storage),
-                DetailInfoItem("文件路径", currentBook.uri, Icons.Default.FolderOpen),
-                DetailInfoItem("来源", "本地文件", Icons.AutoMirrored.Filled.MenuBook)
-            )
-        )
-
-        val versions = relatedVersions(currentBook, allBooks)
-        val related = relatedBooks(currentBook, allBooks, versions.map { it.id }.toSet())
-        if (versions.isNotEmpty()) BookRelationSection("关联版本", versions, onRelatedBookClick)
-        if (related.isNotEmpty()) BookRelationSection("相关书籍", related, onRelatedBookClick)
-
-        Spacer(Modifier.height(DesignTokens.Space24))
     }
 
     if (currentBook != null && showEdit) {

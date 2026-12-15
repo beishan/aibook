@@ -23,6 +23,14 @@ sealed class Screen(val route: String) {
             "bookstore/opds/${routeEncode(serviceId)}/category/${routeEncode(categoryId)}"
     }
     data object ServerLibrary : Screen("bookstore/backend")
+    data object PersonalLibrary : Screen("bookstore/backend/library/{libraryId}") {
+        fun createRoute(libraryId: Long) = "bookstore/backend/library/$libraryId"
+    }
+    data object PersonalLibraryList : Screen("bookstore/backend/library/{libraryId}/list/{listId}") {
+        fun createRoute(libraryId: Long, listId: Long) =
+            "bookstore/backend/library/$libraryId/list/$listId"
+    }
+    data object LocalStoreSearch : Screen("bookstore/local/search")
     data object BackendRecent : Screen("bookstore/backend/recent")
     data object BackendFavorites : Screen("bookstore/backend/favorites")
     data object BackendBooklists : Screen("bookstore/backend/booklists")
@@ -77,8 +85,9 @@ sealed class Screen(val route: String) {
     data object Reader : Screen("reader/{bookId}") {
         fun createRoute(bookId: String) = "reader/$bookId"
     }
-    data object RemoteReader : Screen("remote-reader/{bookId}") {
-        fun createRoute(bookId: Long) = "remote-reader/$bookId"
+    data object RemoteReader : Screen("remote-reader/{bookId}?versionId={versionId}") {
+        fun createRoute(bookId: Long, versionId: Long? = null) =
+            "remote-reader/$bookId" + (versionId?.let { "?versionId=$it" } ?: "")
     }
 }
 

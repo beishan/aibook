@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -53,6 +54,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -66,6 +69,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +87,7 @@ import com.aibook.android.feature.server.CloudMockData
 import com.aibook.android.feature.server.CloudMockNotice
 import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.ui.design.SoftCard
@@ -182,43 +187,65 @@ private fun FilterSettingRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShelfFoldersScreen(
     onBack: () -> Unit,
     onFolderClick: (String) -> Unit,
-    onCreateClick: () -> Unit,
     viewModel: ShelfViewModel = viewModel(factory = ShelfViewModel.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var creating by remember { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        BundlePageHeader("书架文件夹", onBack, onCreateClick)
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = DesignTokens.PagePadding),
-            contentPadding = PaddingValues(bottom = DesignTokens.Space24),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                SoftCard(color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                        Icon(Icons.Default.Folder, null, tint = DesignTokens.Accent)
-                        Text("共 ${state.folders.size} 个文件夹 · ${state.books.size} 本书", color = DesignTokens.SoftText)
-                    }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+            Text("全部文件夹", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            IconButton(onClick = { name = ""; creating = true }) {
+                Icon(Icons.Default.CreateNewFolder, "新建文件夹")
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(DesignTokens.PagePadding),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(state.folders, key = { it.id }) { folder ->
+                SoftCard(
+                    modifier = Modifier.clickable { onFolderClick(folder.id) },
+                    contentPadding = 12.dp
+                ) {
+                    Icon(Icons.Default.Folder, null, tint = DesignTokens.Accent)
+                    Text(folder.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
                 }
             }
-            items(state.folders, key = { it.id }) { folder ->
-                SoftCard(modifier = Modifier.clickable { onFolderClick(folder.id) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space16)) {
-                        Box(
-                            modifier = Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(DesignTokens.RadiusMedium)),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Default.Folder, null, tint = DesignTokens.Accent, modifier = Modifier.size(32.dp)) }
-                        Column(Modifier.weight(1f)) {
-                            Text(folder.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
-                        }
-                        Text("›", color = DesignTokens.SoftText, style = MaterialTheme.typography.headlineMedium)
-                    }
-                }
+        }
+    }
+    if (creating) {
+        ModalBottomSheet(onDismissRequest = { creating = false }) {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("新建文件夹", style = MaterialTheme.typography.titleLarge)
+                val duplicate = state.folders.any { it.name == name.trim() }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    label = { Text("文件夹名称") },
+                    singleLine = true,
+                    isError = duplicate,
+                    supportingText = { if (duplicate) Text("已有同名文件夹") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = name.isNotBlank() && !duplicate,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    onClick = { viewModel.createFolder(name); creating = false }
+                ) { Text("创建") }
             }
         }
     }
@@ -233,7 +260,10 @@ fun ShelfFolderDetailScreen(
     viewModel: ShelfViewModel = viewModel(factory = ShelfViewModel.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(folderId) { viewModel.selectFolder(ShelfFolderSelection.Folder(folderId)) }
+    LaunchedEffect(folderId) {
+        viewModel.selectFolder(ShelfFolderSelection.Folder(folderId))
+        viewModel.reloadPins()
+    }
     val folder = state.folders.firstOrNull { it.id == folderId }
     val books = state.books.filter { it.folderId == folderId }
     var query by remember(folderId) { mutableStateOf("") }
@@ -242,20 +272,27 @@ fun ShelfFolderDetailScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var editedFolderName by remember(folderId, folder?.name) { mutableStateOf(folder?.name.orEmpty()) }
-    val displayedBooks = remember(books, query) {
-        books.filter { book ->
+    val displayedBooks = remember(books, query, state.pinnedKeys) {
+        state.orderPinned(books.filter { book ->
             query.isBlank() || book.title.contains(query, ignoreCase = true) ||
                 book.author.orEmpty().contains(query, ignoreCase = true)
-        }
+        })
     }
-    var viewMode by remember { mutableIntStateOf(0) }
+    var viewMode by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = DesignTokens.PagePadding)) {
         Row(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-            Spacer(Modifier.weight(1f))
+            Text(
+                folder?.name ?: "文件夹",
+                Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge
+            )
+            BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
             IconButton(onClick = {
                 searchVisible = !searchVisible
                 if (!searchVisible) query = ""
@@ -263,6 +300,10 @@ fun ShelfFolderDetailScreen(
             Box {
                 IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, "更多") }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("添加书籍") },
+                        onClick = { showMenu = false; onAddBooks() }
+                    )
                     DropdownMenuItem(
                         text = { Text("重命名") },
                         onClick = {
@@ -287,34 +328,24 @@ fun ShelfFolderDetailScreen(
                 singleLine = true
             )
         }
-        Text(folder?.name ?: "文件夹", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
-        Text("${displayedBooks.size} 本", color = DesignTokens.SoftText, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = DesignTokens.Space8))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = DesignTokens.Space24),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(
-                onClick = onAddBooks,
-                shape = RoundedCornerShape(DesignTokens.RadiusLarge),
-                modifier = Modifier.height(48.dp)
-            ) {
-                Icon(Icons.Default.Add, null)
-                Text("添加书籍", modifier = Modifier.padding(start = DesignTokens.Space8), fontWeight = FontWeight.Bold)
+        if (state.managementMode) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("已选 ${state.selectedIds.size} 本", Modifier.padding(top = 12.dp))
+                TextButton(onClick = { viewModel.setManagementMode(false) }) { Text("完成") }
             }
-            SlidingSegmentedControl(
-                options = listOf("▦", "☷"),
-                selectedIndex = viewMode,
-                onSelected = { viewMode = it },
-                modifier = Modifier.width(112.dp)
-            )
-        }
-        if (viewMode == 0) {
-            BundleBookGrid(displayedBooks, onBookClick, Modifier.weight(1f))
+            ShelfSelectionActions(state, displayedBooks, viewModel)
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                items(displayedBooks, key = { it.id }) { book -> BundleBookListItem(book) { onBookClick(book.id) } }
-            }
+            Text("${displayedBooks.size} 本", color = DesignTokens.SoftText, modifier = Modifier.padding(vertical = 8.dp))
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            shelfBookItems(
+                books = displayedBooks,
+                viewMode = viewMode,
+                state = state,
+                onOpen = { onBookClick(it.id) },
+                onSelect = { viewModel.toggleBookSelection(it.id) },
+                onLongPress = { viewModel.beginSelection(it.id) }
+            )
         }
     }
 
@@ -612,56 +643,10 @@ private data class SourceVersion(
 )
 
 @Composable
-private fun BundlePageHeader(title: String, onBack: () -> Unit, onAction: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = DesignTokens.PagePadding),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        IconButton(onClick = onAction) { Icon(Icons.Default.Add, "新建") }
-    }
-}
-
-@Composable
 private fun BundleHeaderRow(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun BundleBookGrid(books: List<LocalBook>, onBookClick: (String) -> Unit, modifier: Modifier = Modifier) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-    ) {
-        items(books, key = { it.id }) { book ->
-            Column(Modifier.clickable { onBookClick(book.id) }, verticalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                BookCover(book.title, width = null, height = 148.dp, imageUri = book.coverUri)
-                Text(book.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(book.author ?: "未知作者", color = DesignTokens.SoftText, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                WarmProgress(book.progress.percent, Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-@Composable
-private fun BundleBookListItem(book: LocalBook, onClick: () -> Unit) {
-    SoftCard(modifier = Modifier.clickable(onClick = onClick), contentPadding = DesignTokens.Space12) {
-        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12), verticalAlignment = Alignment.CenterVertically) {
-            BookCover(book.title, width = 64.dp, height = 92.dp, imageUri = book.coverUri)
-            Column(Modifier.weight(1f)) {
-                Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(book.author ?: "未知作者", color = DesignTokens.SoftText)
-                Text("${(book.progress.percent * 100).toInt()}%", color = DesignTokens.Accent)
-            }
-        }
     }
 }
 

@@ -357,7 +357,7 @@ class BookRepository(
                 remoteBookId = remoteBookId ?: existing.remoteBookId,
                 shelved = existing.shelved || shelved
             )
-            if (!existing.visibleInStore) {
+            if (remoteBookId == null && !existing.visibleInStore) {
                 bookDao.restoreStoreVisibility(existing.id)
                 return@withContext ImportResult.Restored(
                     linkedExisting.copy(visibleInStore = true).toDomain()
@@ -388,6 +388,7 @@ class BookRepository(
             source = source,
             remoteBookId = remoteBookId,
             shelved = shelved,
+            visibleInStore = remoteBookId == null,
             importedAt = Instant.now()
         )
 
@@ -432,6 +433,10 @@ class BookRepository(
 
     suspend fun setShelved(id: String, shelved: Boolean) {
         bookDao.setShelved(id, shelved)
+    }
+
+    suspend fun restoreToStore(id: String) {
+        bookDao.restoreStoreVisibility(id)
     }
 
     suspend fun removeFromStore(id: String) {

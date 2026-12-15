@@ -129,7 +129,6 @@ class BookDownloadWorker(context: Context, params: WorkerParameters) : Coroutine
                 bytes = bytes,
                 fallbackTitle = task.title,
                 source = if (isServerDownload) "SERVER" else "OPDS",
-                shelved = isServerDownload,
                 remoteBookId = task.href.toLongOrNull().takeIf { isServerDownload }
             )
             if (result is ImportResult.Failed || result is ImportResult.UnsupportedFormat) {
@@ -154,6 +153,9 @@ class BookDownloadWorker(context: Context, params: WorkerParameters) : Coroutine
                                 rating = metadata.rating?.toFloat(),
                                 tags = metadata.tagNames.orEmpty()
                             )
+                            if (metadata.onShelf == true) {
+                                locator.bookRepository.setShelved(importedBook.id, true)
+                            }
                         }
                     }
                 }

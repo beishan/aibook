@@ -100,7 +100,7 @@ class StoreViewModel(
                     title = it.title,
                     author = it.author,
                     format = it.format.displayName,
-                    importedAtEpochSeconds = (it.lastReadAt ?: it.importedAt).epochSecond,
+                    importedAtEpochSeconds = it.importedAt.epochSecond,
                     visibleInStore = it.visibleInStore,
                     coverUri = it.coverUri,
                     shelved = it.shelved

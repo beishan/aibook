@@ -21,11 +21,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -73,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -88,16 +93,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aibook.android.core.model.LocalBook
 import com.aibook.android.core.model.ShelfFolder
-import com.aibook.android.core.model.ShelfFolderSelection
 import com.aibook.android.feature.importer.LocalBookImportViewModel
 import com.aibook.android.feature.importer.rememberLocalBookImportLauncher
 import com.aibook.android.feature.importer.supportedBookMimeTypes
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignPage
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SoftCard
 import com.aibook.android.ui.design.SectionHeader
-import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.ui.design.WarmProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,6 +116,8 @@ fun ShelfScreen(
     onReadClick: (String) -> Unit,
     onRemoteReadClick: (Long) -> Unit = {},
     onFoldersClick: () -> Unit = {},
+    onFolderClick: (String) -> Unit = {},
+    onRemoteBookClick: (Long) -> Unit = onRemoteReadClick,
     onRecentReadingClick: () -> Unit = {},
     onSortClick: () -> Unit = {},
     initialViewMode: Int? = null,
@@ -120,7 +126,10 @@ fun ShelfScreen(
     importViewModel: LocalBookImportViewModel = viewModel(factory = LocalBookImportViewModel.Factory)
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.refreshRemoteShelf() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshRemoteShelf()
+        viewModel.reloadPins()
+    }
     val importState by importViewModel.state.collectAsStateWithLifecycle()
     val picker = rememberLocalBookImportLauncher { uris ->
         importViewModel.importBooks(uris)
@@ -138,9 +147,10 @@ fun ShelfScreen(
         sourceMatches && (!onlyUnread || book.progress.percent <= 0f) && (!favoriteOnly || book.favorite)
     }
     val visibleLocalBooks = visibleBooks.filterNot { it.isServerBook() }
-    val featuredBook = visibleBooks.firstOrNull()
+    val featuredBook = visibleBooks.filter { it.progress.percent in 0.0001f..<1f }
+        .maxByOrNull { it.lastReadAt ?: java.time.Instant.EPOCH }
     val hasBooks = state.books.isNotEmpty() || state.remoteBooks.isNotEmpty()
-    val allVisibleSelected = visibleLocalBooks.isNotEmpty() && visibleLocalBooks.all { it.id in state.selectedIds }
+    val allVisibleSelected = visibleBooks.isNotEmpty() && visibleBooks.all { it.id in state.selectedIds }
     val selectedFavorite = state.selectedBooks.isNotEmpty() && state.selectedBooks.all { it.favorite }
     var showMoveDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -159,7 +169,7 @@ fun ShelfScreen(
         }
     }
     val prefs = remember(context) { ShelfPreferences.preferences(context) }
-    var viewMode by remember { mutableIntStateOf(prefs.getInt("reading_view_mode", 0).coerceIn(0, 1)) }
+    var viewMode by rememberSaveable { mutableIntStateOf(initialViewMode ?: prefs.getInt("reading_view_mode", 0).coerceIn(0, 1)) }
     var showContinueReadingCards by remember {
         mutableStateOf(ShelfPreferences.showContinueReadingCards(prefs))
     }
@@ -167,7 +177,6 @@ fun ShelfScreen(
     var showTopMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialViewMode, initialManagementMode) {
-        initialViewMode?.let { viewMode = it.coerceIn(0, 1) }
         if (initialManagementMode) viewModel.setManagementMode(true)
     }
 
@@ -197,7 +206,7 @@ fun ShelfScreen(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    if (state.managementMode) {
+    if (initialManagementMode && state.managementMode) {
         ShelfBatchContent(
             books = visibleLocalBooks,
             selectedIds = state.selectedIds,
@@ -231,6 +240,7 @@ fun ShelfScreen(
         title = if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
         modifier = Modifier.fillMaxSize(),
         actions = {
+            BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
             Icon(
                 if (showSearch) Icons.Default.Close else Icons.Default.Search,
                 contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
@@ -250,29 +260,21 @@ fun ShelfScreen(
                             text = { Text("排序与筛选") },
                             onClick = { showTopMenu = false; onSortClick() }
                         )
-                        DropdownMenuItem(
-                            text = { Text("最近阅读") },
-                            onClick = { showTopMenu = false; onRecentReadingClick() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("批量管理") },
-                            onClick = { showTopMenu = false; viewModel.setManagementMode(true) }
-                        )
+                        listOf("全部来源", "本地", "OPDS", "云端").forEachIndexed { index, source ->
+                            DropdownMenuItem(
+                                text = { Text(if (index == sourceFilter) "✓ $source" else source) },
+                                onClick = {
+                                    sourceFilter = index
+                                    showTopMenu = false
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
     ) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)) {
-            if (!state.managementMode) {
-                item {
-                    SlidingSegmentedControl(
-                        options = listOf("全部", "本地", "OPDS", "云端"),
-                        selectedIndex = sourceFilter,
-                        onSelected = { sourceFilter = it }
-                    )
-                }
-            }
             if (showSearch) {
                 item {
                     OutlinedTextField(
@@ -297,32 +299,30 @@ fun ShelfScreen(
                         )
                     }
                 }
-                item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
-                item {
-                    ShelfFolderFilterRow(
-                        folders = state.folders,
-                        folderCounts = state.folderCounts,
-                        selection = state.folderSelection,
-                        favoriteCount = state.books.count { it.favorite } + state.remoteBooks.count { it.favorite },
-                        unfiledCount = state.books.count { it.folderId == null },
-                        totalCount = state.books.size + state.remoteBooks.size,
-                        onSelect = viewModel::selectFolder
-                    )
+                if (!state.managementMode && state.folders.isNotEmpty()) {
+                    item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.folders, key = { it.id }) { folder ->
+                                SoftCard(
+                                    modifier = Modifier.width(110.dp).clickable { onFolderClick(folder.id) },
+                                    contentPadding = 10.dp
+                                ) {
+                                    Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (state.managementMode) {
                 item {
-                    ShelfManagementBar(
-                        selectedCount = state.selectedIds.size,
-                        allVisibleSelected = allVisibleSelected,
-                        favoriteSelected = selectedFavorite,
-                        hasSelection = state.selectedIds.isNotEmpty(),
-                        onSelectAll = {
-                            if (allVisibleSelected) viewModel.clearSelection() else viewModel.selectAllVisible()
-                        },
-                        onFavorite = { viewModel.setSelectedFavorite(!selectedFavorite) },
-                        onMove = { showMoveDialog = true },
-                        onRemove = viewModel::removeSelectedFromShelf
+                    ShelfSelectionActions(
+                        state = state,
+                        books = visibleBooks,
+                        viewModel = viewModel,
+                        onMove = { showMoveDialog = true }
                     )
                 }
             }
@@ -337,50 +337,26 @@ fun ShelfScreen(
                 if (!state.managementMode) {
                     item {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("全部书籍", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            SlidingSegmentedControl(
-                                options = listOf("▦", "☷"),
-                                selectedIndex = viewMode.coerceIn(0, 1),
-                                onSelected = { mode ->
-                                    viewMode = mode
-                                    prefs.edit().putInt("reading_view_mode", mode).apply()
-                                },
-                                modifier = Modifier.width(112.dp)
-                            )
+                            Text("全部书籍", style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = onRecentReadingClick) { Text("最近阅读") }
                         }
                     }
                 }
-                item {
-                    ReadingBooksView(
-                        books = visibleBooks,
-                        viewMode = viewMode,
-                        managementMode = state.managementMode,
-                        selectedIds = state.selectedIds,
-                        onBookClick = { book ->
-                            if (state.managementMode) {
-                                if (!book.isServerBook()) viewModel.toggleBookSelection(book.id)
-                            } else {
-                                book.serverBookId()?.let(onRemoteReadClick) ?: onBookClick(book.id)
-                            }
-                        },
-                        onReadClick = { book ->
-                            book.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(book.id)
-                        },
-                        onSelect = { if (!it.isServerBook()) viewModel.toggleBookSelection(it.id) },
-                        onFavoriteClick = { book ->
-                            book.serverBookId()?.let(viewModel::toggleRemoteFavorite)
-                                ?: viewModel.setFavorite(book.id, !book.favorite)
-                        },
-                        onRemoveClick = { book ->
-                            book.serverBookId()?.let(viewModel::removeRemoteFromShelf)
-                                ?: viewModel.toggleShelved(book.id, false)
-                        },
-                        onLoadMore = viewModel::loadNextPage
-                    )
+                shelfBookItems(
+                    books = visibleBooks,
+                    viewMode = viewMode,
+                    state = state,
+                    onOpen = { book -> book.serverBookId()?.let(onRemoteBookClick) ?: onBookClick(book.id) },
+                    onSelect = { viewModel.toggleBookSelection(it.id) },
+                    onLongPress = { viewModel.beginSelection(it.id) }
+                )
+                if (state.hasMore) item("load-more") {
+                    LaunchedEffect(state.visibleBooks.size) { viewModel.loadNextPage() }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
             if (!hasBooks) {
@@ -430,79 +406,122 @@ fun ShelfScreen(
 
 }
 
-@Composable
-private fun ReadingBooksView(
+@OptIn(ExperimentalFoundationApi::class)
+internal fun LazyListScope.shelfBookItems(
     books: List<LocalBook>,
     viewMode: Int,
-    managementMode: Boolean,
-    selectedIds: Set<String>,
-    onBookClick: (LocalBook) -> Unit,
-    onReadClick: (LocalBook) -> Unit,
+    state: ShelfUiState,
+    onOpen: (LocalBook) -> Unit,
     onSelect: (LocalBook) -> Unit,
-    onFavoriteClick: (LocalBook) -> Unit,
-    onRemoveClick: (LocalBook) -> Unit,
-    onLoadMore: () -> Unit
+    onLongPress: (LocalBook) -> Unit
 ) {
-    when (viewMode) {
-        0 -> LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16),
-            modifier = Modifier.fillMaxWidth().height((((books.size + 2) / 3).coerceAtLeast(1) * 244).dp)
-        ) {
-            gridItems(books, key = { it.id }) { book ->
-                if (book.id == books.lastOrNull()?.id) LaunchedEffect(book.id) { onLoadMore() }
-                ReadingBookCard(
-                    book = book,
-                    managementMode = managementMode && !book.isServerBook(),
-                    selected = book.id in selectedIds,
-                    onCoverClick = { onBookClick(book) },
-                    onReadClick = { onReadClick(book) },
-                    onSelect = { onSelect(book) },
-                    onFavoriteClick = { onFavoriteClick(book) },
-                    onRemoveClick = { onRemoveClick(book) }
+    val columns = if (viewMode == 0) 3 else 1
+    items(books.chunked(columns), key = { it.first().id }) { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { book ->
+                val selected = book.id in state.selectedIds
+                val click = { if (state.managementMode) onSelect(book) else onOpen(book) }
+                val modifier = Modifier.weight(1f).combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onLongClick = { if (!state.managementMode) onLongPress(book) },
+                    onClick = click
                 )
+                if (columns == 1) {
+                    Row(
+                        modifier.padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ShelfBookCover(book, 75.dp, 50.dp, state.isPinned(book))
+                        Column(Modifier.weight(1f)) {
+                            Text(book.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(book.author.orEmpty())
+                            if (book.progress.percent > 0f) Text("${(book.progress.percent * 100).toInt()}%")
+                        }
+                        if (state.managementMode) ShelfSelectionMark(selected)
+                    }
+                } else {
+                    BoxWithConstraints(modifier) {
+                        val coverHeight = maxWidth * 1.5f
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box {
+                                ShelfBookCover(book, coverHeight, null, state.isPinned(book))
+                                if (state.managementMode) Box(Modifier.align(Alignment.TopEnd)) {
+                                    ShelfSelectionMark(selected)
+                                }
+                            }
+                            Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(book.author.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, color = DesignTokens.SoftText)
+                            if (book.progress.percent > 0f) {
+                                WarmProgress(book.progress.percent, Modifier.fillMaxWidth())
+                            } else {
+                                Spacer(Modifier.height(6.dp))
+                            }
+                        }
+                    }
+                }
             }
-        }
-
-        1 -> LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-            contentPadding = PaddingValues(bottom = 4.dp),
-            modifier = Modifier.fillMaxWidth().height(620.dp)
-                .clip(RoundedCornerShape(DesignTokens.CardRadius))
-                .background(DesignTokens.CardBackground)
-                .border(1.dp, DesignTokens.Hairline, RoundedCornerShape(DesignTokens.CardRadius))
-        ) {
-            items(books, key = { it.id }) { book ->
-                if (book.id == books.lastOrNull()?.id) LaunchedEffect(book.id) { onLoadMore() }
-                ShelfCoverListItem(
-                    book = book,
-                    managementMode = managementMode && !book.isServerBook(),
-                    selected = book.id in selectedIds,
-                    onClick = { onBookClick(book) },
-                    onSelect = { onSelect(book) }
-                )
-            }
-        }
-
-        else -> LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(bottom = 4.dp),
-            modifier = Modifier.fillMaxWidth().height(620.dp)
-        ) {
-            items(books, key = { it.id }) { book ->
-                if (book.id == books.lastOrNull()?.id) LaunchedEffect(book.id) { onLoadMore() }
-                ShelfCompactListItem(
-                    book = book,
-                    managementMode = managementMode && !book.isServerBook(),
-                    selected = book.id in selectedIds,
-                    onClick = { onBookClick(book) },
-                    onSelect = { onSelect(book) }
-                )
-            }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
+}
+
+@Composable
+private fun ShelfBookCover(book: LocalBook, height: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp?, pinned: Boolean) {
+    Box {
+        BookCover(book.title, width = width, height = height, imageUri = book.coverUri)
+        if (pinned) {
+            Text(
+                "置顶",
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ShelfSelectionActions(
+    state: ShelfUiState,
+    books: List<LocalBook>,
+    viewModel: ShelfViewModel,
+    onMove: (() -> Unit)? = null
+) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    val hasSelection = state.selectedBooks.isNotEmpty()
+    val allSelected = books.isNotEmpty() && books.all { it.id in state.selectedIds }
+    val pinned = hasSelection && state.selectedBooks.all(state::isPinned)
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = {
+                if (allSelected) viewModel.clearSelection() else viewModel.selectBooks(books.map { it.id })
+            }) { Text(if (allSelected) "取消全选" else "全选") }
+            TextButton(enabled = hasSelection, onClick = { viewModel.setSelectedPinned(!pinned) }) {
+                Text(if (pinned) "取消置顶" else "置顶")
+            }
+            if (onMove != null) {
+                TextButton(
+                    enabled = hasSelection && state.selectedBooks.none { it.id.startsWith("server:") },
+                    onClick = onMove
+                ) { Text("移入文件夹") }
+            }
+            TextButton(enabled = hasSelection, onClick = { confirmRemove = true }) { Text("移出书架") }
+        }
+        state.pinMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    if (confirmRemove) AlertDialog(
+        onDismissRequest = { confirmRemove = false },
+        title = { Text("移出书架？") },
+        text = { Text("移出所选 ${state.selectedBooks.size} 本书，书籍文件会保留。") },
+        confirmButton = {
+            TextButton(onClick = { confirmRemove = false; viewModel.removeSelectedFromShelf() }) { Text("移出") }
+        },
+        dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("取消") } }
+    )
 }
 
 @Composable
@@ -735,78 +754,8 @@ private fun BatchToolbarAction(
     }
 }
 
-@Composable
-private fun ShelfCoverListItem(
-    book: LocalBook,
-    managementMode: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onSelect: () -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { if (managementMode) onSelect() else onClick() }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (managementMode) ShelfSelectionMark(selected)
-            BookCover(book.title, width = 58.dp, height = 82.dp, imageUri = book.coverUri)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(book.author ?: "未知作者", color = DesignTokens.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(book.progress.chapterTitle ?: book.progress.positionLabel ?: "尚未开始阅读", color = DesignTokens.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ShelfMetadataBadge(when { book.isServerBook() -> "云端"; book.isOpdsSource() -> "OPDS"; else -> "本地" })
-                Text("${(book.progress.percent * 100).toInt()}%", color = DesignTokens.Accent, style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = DesignTokens.SoftText, modifier = Modifier.size(20.dp))
-            }
-        }
-        HorizontalDivider(color = DesignTokens.Hairline)
-    }
-}
 
-@Composable
-private fun ShelfCompactListItem(
-    book: LocalBook,
-    managementMode: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onSelect: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(DesignTokens.CardBackground, RoundedCornerShape(8.dp))
-            .clickable { if (managementMode) onSelect() else onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (managementMode) ShelfSelectionMark(selected)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShelfMetadataBadge("${shelfFormatLabel(book)}｜${if (book.isServerBook()) "远" else "本"}")
-                Text(book.author ?: "未知作者", color = DesignTokens.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Text("${(book.progress.percent * 100).toInt()}%", color = DesignTokens.SoftText, style = MaterialTheme.typography.labelSmall)
-    }
-}
 
-@Composable
-private fun ShelfMetadataBadge(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .border(1.dp, DesignTokens.Accent.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 5.dp, vertical = 2.dp),
-        color = DesignTokens.Accent,
-        style = MaterialTheme.typography.labelSmall
-    )
-}
 
 @Composable
 private fun ShelfSelectionMark(selected: Boolean) {
@@ -831,103 +780,7 @@ private fun LocalBook.isOpdsSource(): Boolean =
 
 private fun LocalBook.isLocalSource(): Boolean = !isServerBook() && !isOpdsSource()
 
-@Composable
-private fun ShelfFolderFilterRow(
-    folders: List<ShelfFolder>,
-    folderCounts: Map<String, Int>,
-    selection: ShelfFolderSelection,
-    favoriteCount: Int,
-    unfiledCount: Int,
-    totalCount: Int,
-    onSelect: (ShelfFolderSelection) -> Unit
-) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            ShelfFolderChip(
-                label = "全部",
-                count = totalCount,
-                selected = selection == ShelfFolderSelection.All,
-                onClick = { onSelect(ShelfFolderSelection.All) }
-            )
-        }
-        item {
-            ShelfFolderChip(
-                label = "收藏",
-                count = favoriteCount,
-                selected = selection == ShelfFolderSelection.Favorites,
-                onClick = { onSelect(ShelfFolderSelection.Favorites) }
-            )
-        }
-        item {
-            ShelfFolderChip(
-                label = "未分组",
-                count = unfiledCount,
-                selected = selection == ShelfFolderSelection.Unfiled,
-                onClick = { onSelect(ShelfFolderSelection.Unfiled) }
-            )
-        }
-        folders.forEach { folder ->
-            item(key = folder.id) {
-                ShelfFolderChip(
-                    label = folder.name,
-                    count = folderCounts[folder.id] ?: 0,
-                    selected = selection == ShelfFolderSelection.Folder(folder.id),
-                    onClick = { onSelect(ShelfFolderSelection.Folder(folder.id)) }
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun ShelfFolderChip(
-    label: String,
-    count: Int,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                RoundedCornerShape(DesignTokens.CardRadius)
-            )
-            .border(
-                1.dp,
-                if (selected) DesignTokens.Accent.copy(alpha = 0.35f) else DesignTokens.Hairline,
-                RoundedCornerShape(DesignTokens.CardRadius)
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .width(142.dp)
-            .height(76.dp)
-            .padding(DesignTokens.Space12),
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .background(DesignTokens.Accent.copy(alpha = 0.12f), RoundedCornerShape(DesignTokens.RadiusMedium)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Folder, contentDescription = null, tint = DesignTokens.Accent)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                label,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text("$count 本", color = DesignTokens.SoftText, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
 
 @Composable
 private fun MoveToFolderDialog(
@@ -1011,83 +864,6 @@ private fun FolderTargetRow(
     }
 }
 
-@Composable
-private fun ShelfManagementBar(
-    selectedCount: Int,
-    allVisibleSelected: Boolean,
-    favoriteSelected: Boolean,
-    hasSelection: Boolean,
-    onSelectAll: () -> Unit,
-    onFavorite: () -> Unit,
-    onMove: () -> Unit,
-    onRemove: () -> Unit
-) {
-    SoftCard(color = DesignTokens.WarmCard) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = allVisibleSelected, onCheckedChange = { onSelectAll() })
-                    Text(if (allVisibleSelected) "取消全选" else "全选")
-                }
-                Text("已选 $selectedCount 本", color = DesignTokens.SoftText)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = onFavorite,
-                    enabled = hasSelection,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = DesignTokens.Accent),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = 0.dp,
-                        pressedElevation = 0.dp,
-                        focusedElevation = 0.dp,
-                        hoveredElevation = 0.dp,
-                        disabledElevation = 0.dp
-                    )
-                ) {
-                    Icon(if (favoriteSelected) Icons.Default.FavoriteBorder else Icons.Default.Favorite, contentDescription = null)
-                    Text(if (favoriteSelected) "取消收藏" else "收藏")
-                }
-                Button(
-                    onClick = onMove,
-                    enabled = hasSelection,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A5C3A)),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = 0.dp,
-                        pressedElevation = 0.dp,
-                        focusedElevation = 0.dp,
-                        hoveredElevation = 0.dp,
-                        disabledElevation = 0.dp
-                    )
-                ) {
-                    Icon(Icons.Default.Folder, contentDescription = null)
-                    Text("移动")
-                }
-                Button(
-                    onClick = onRemove,
-                    enabled = hasSelection,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB44A35)),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = 0.dp,
-                        pressedElevation = 0.dp,
-                        focusedElevation = 0.dp,
-                        hoveredElevation = 0.dp,
-                        disabledElevation = 0.dp
-                    )
-                ) {
-                    Icon(Icons.Default.RemoveCircleOutline, contentDescription = null)
-                    Text("移出书架")
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ImportLocalBookCard(
@@ -1163,97 +939,6 @@ private fun ContinueReadingHero(
                     modifier = Modifier.align(Alignment.End).height(36.dp),
                     contentPadding = PaddingValues(horizontal = DesignTokens.Space16, vertical = 0.dp)
                 ) { Text("继续阅读") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReadingBookCard(
-    book: LocalBook,
-    managementMode: Boolean,
-    selected: Boolean,
-    onCoverClick: () -> Unit,
-    onReadClick: () -> Unit,
-    onSelect: () -> Unit,
-    onFavoriteClick: () -> Unit,
-    onRemoveClick: () -> Unit
-) {
-    val compactMetadata = LocalContext.current
-        .getSharedPreferences("appearance_settings", Context.MODE_PRIVATE)
-        .getBoolean("compact_metadata", false)
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = DesignTokens.SoftShadow,
-                shape = RoundedCornerShape(DesignTokens.CardRadius),
-                ambientColor = Color.Black.copy(alpha = 0.08f),
-                spotColor = Color.Black.copy(alpha = 0.08f)
-            ),
-        shape = RoundedCornerShape(DesignTokens.CardRadius),
-        colors = CardDefaults.cardColors(containerColor = DesignTokens.CardBackground)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
-                BookCover(
-                    title = book.title,
-                    modifier = Modifier.clickable(onClick = onCoverClick),
-                    width = null,
-                    height = 148.dp,
-                    imageUri = book.coverUri,
-                    brush = Brush.verticalGradient(listOf(Color(0xFF607D8B), Color(0xFF1B242A)))
-                )
-                if (managementMode) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(26.dp)
-                            .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(999.dp))
-                            .clickable(onClick = onSelect),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = "选择",
-                            tint = if (selected) DesignTokens.Accent else DesignTokens.SoftText,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(book.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                if (!compactMetadata) {
-                    Text(
-                        book.author ?: "未知作者",
-                        color = DesignTokens.SoftText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WarmProgress(book.progress.percent, Modifier.weight(1f))
-                        Text("${(book.progress.percent * 100).toInt()}%", color = DesignTokens.SoftText, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                if (managementMode) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(onClick = onFavoriteClick, modifier = Modifier.size(34.dp)) {
-                            Icon(
-                                if (book.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = "收藏",
-                                tint = if (book.favorite) DesignTokens.Accent else DesignTokens.SoftText
-                            )
-                        }
-                        IconButton(onClick = onRemoveClick, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.RemoveCircleOutline, contentDescription = "移出书架", tint = DesignTokens.SoftText)
-                        }
-                    }
-                }
             }
         }
     }

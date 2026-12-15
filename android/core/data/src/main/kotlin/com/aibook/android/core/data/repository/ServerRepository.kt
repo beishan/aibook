@@ -7,6 +7,9 @@ import com.aibook.android.core.network.api.AuthTokenProvider
 import com.aibook.android.core.network.api.BookApi
 import com.aibook.android.core.network.api.ReadingProgressApi
 import com.aibook.android.core.network.api.ServerLibraryApi
+import com.aibook.android.core.network.api.PersonalLibraryApi
+import com.aibook.android.core.network.api.AddToLibraries
+import com.aibook.android.core.network.api.ShelfPinChange
 import com.aibook.android.core.network.api.AnnotationApi
 import com.aibook.android.core.network.api.dto.AuthResponse
 import com.aibook.android.core.network.api.dto.BookDTO
@@ -276,6 +279,32 @@ class ServerRepository(
     suspend fun getBooks(page: Int = 0, size: Int = 20): Result<BookPage> {
         return runCatching { getBookApi().getBooks(page = page, size = size) }
     }
+
+    suspend fun browseBooks(page: Int, keyword: String, format: String?, categoryId: Long?, byTitle: Boolean) =
+        getBookApi().getBooks(
+            page = page,
+            size = 24,
+            keyword = keyword.ifBlank { null },
+            format = format?.lowercase(),
+            categoryId = categoryId,
+            includeChildren = categoryId != null,
+            sortBy = if (byTitle) "title" else "createdAt",
+            sortDir = if (byTitle) "asc" else "desc"
+        )
+
+    suspend fun personalLibraries() = ensureRetrofit().create(PersonalLibraryApi::class.java)
+
+    suspend fun getShelfPins(): Result<List<String>> =
+        runCatching { personalLibraries().shelfPins() }
+
+    suspend fun changeShelfPins(keys: List<String>, pinned: Boolean): Result<List<String>> =
+        runCatching { personalLibraries().changeShelfPins(ShelfPinChange(keys, pinned)) }
+
+    suspend fun addToLibraries(bookId: Long, libraryIds: List<Long>) =
+        personalLibraries().add(AddToLibraries(libraryIds, listOf(bookId)))
+
+    suspend fun addBookToList(listId: Long, bookId: Long) =
+        getServerLibraryApi().addBookToList(listId, bookId)
 
     suspend fun searchBooks(keyword: String, page: Int = 0): Result<BookPage> {
         return runCatching { getBookApi().searchBooks(keyword, page = page) }

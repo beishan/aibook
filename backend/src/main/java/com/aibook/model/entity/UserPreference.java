@@ -37,6 +37,9 @@ public class UserPreference {
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
+    @Column(name = "android_shelf_pins", columnDefinition = "TEXT")
+    private String androidShelfPins;
+
     private String comicReadingMode;
     private String comicReadingDirection;
     private String comicReadingFit;

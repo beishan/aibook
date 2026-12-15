@@ -58,4 +58,20 @@ class ShelfUiStateTest {
 
         assertEquals(listOf("downloaded-7"), state.filteredBooks.map { it.id })
     }
+    @Test
+    fun `pins precede paged books and respect folder and query`() {
+        val downloaded = localBook.copy(id = "downloaded-7", folderId = "folder", remoteBookId = 7L)
+        val state = ShelfUiState(
+            books = listOf(localBook, downloaded),
+            visibleBooks = listOf(localBook),
+            remoteBooks = listOf(remoteBook),
+            pinnedKeys = listOf("server:7")
+        )
+        assertEquals(listOf("downloaded-7", "local-1"), state.filteredBooks.map { it.id })
+        assertEquals(listOf("downloaded-7"), state.copy(
+            folderSelection = ShelfFolderSelection.Folder("folder"),
+            visibleBooks = emptyList()
+        ).filteredBooks.map { it.id })
+        assertEquals(emptyList(), state.copy(query = "不存在", visibleBooks = emptyList()).filteredBooks)
+    }
 }

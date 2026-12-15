@@ -1,6 +1,7 @@
 package com.aibook.android.feature.shelf
 
 import android.app.Application
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -25,11 +26,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 data class ShelfUiState(
@@ -44,7 +49,9 @@ data class ShelfUiState(
     val isLoading: Boolean = false,
     val sortOption: ShelfSortOption = ShelfSortOption.RECENT_READ,
     val managementMode: Boolean = false,
-    val selectedIds: Set<String> = emptySet()
+    val selectedIds: Set<String> = emptySet(),
+    val pinnedKeys: List<String> = emptyList(),
+    val pinMessage: String? = null
 ) {
     val filteredBooks: List<LocalBook>
         get() {
@@ -57,7 +64,12 @@ data class ShelfUiState(
             }.filter { it.remoteBookId !in downloadedRemoteIds }.filter {
                 query.isBlank() || it.title.contains(query, true) || it.author?.contains(query, true) == true
             }
-            return ShelfBookSorter.sort(visibleBooks + matchingRemote, sortOption)
+            val eligiblePinned = ShelfFolderCatalog.filterBooks(books, folderSelection).filter {
+                it.shelfPinKey() in pinnedKeys &&
+                    (query.isBlank() || it.title.contains(query, true) || it.author?.contains(query, true) == true)
+            }
+            return orderPinned(ShelfBookSorter.sort((visibleBooks + eligiblePinned + matchingRemote).distinctBy { it.id }, sortOption))
+
         }
 
     val hasMore: Boolean
@@ -66,8 +78,19 @@ data class ShelfUiState(
         }
 
     val selectedBooks: List<LocalBook>
-        get() = books.filter { it.id in selectedIds }
+        get() = (books + remoteBooks).filter { it.id in selectedIds }
+
+    fun isPinned(book: LocalBook): Boolean = book.shelfPinKey() in pinnedKeys
+
+    fun orderPinned(books: List<LocalBook>): List<LocalBook> {
+        val rank = pinnedKeys.withIndex().associate { it.value to it.index }
+        return books.sortedBy { rank[it.shelfPinKey()] ?: Int.MAX_VALUE }
+    }
 }
+
+private fun LocalBook.shelfPinKey(): String = remoteBookId?.let { "server:$it" }
+    ?: sha256?.lowercase()?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { "sha:$it" }
+    ?: "local:$id"
 
 private data class ShelfControlState(
     val query: String,
@@ -82,7 +105,8 @@ private data class ShelfControlState(
 class ShelfViewModel(
     private val bookRepository: BookRepository,
     private val serverRepository: ServerRepository,
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    private val pinPreferences: SharedPreferences
 ) : ViewModel() {
 
     private val _query = MutableStateFlow(savedStateHandle["shelf.query"] ?: "")
@@ -94,6 +118,65 @@ class ShelfViewModel(
     private val _folderSelection = MutableStateFlow<ShelfFolderSelection>(ShelfFolderSelection.All)
     private val _pageLimit = MutableStateFlow(40)
     private val _remoteBooks = MutableStateFlow<List<LocalBook>>(emptyList())
+    private val pinnedKeys = MutableStateFlow<List<String>>(emptyList())
+    private val pinMessage = MutableStateFlow<String?>(null)
+    private val pinMutex = Mutex()
+    private val account = combine(serverRepository.isLoggedIn, serverRepository.serverUrl, serverRepository.username) {
+        loggedIn, url, username -> if (loggedIn) "$url/$username" else null
+    }.distinctUntilChanged()
+
+    init {
+        viewModelScope.launch {
+            account.collectLatest { identity ->
+                pinnedKeys.value = if (identity == null) guestPins() else emptyList()
+                pinMessage.value = null
+                if (identity != null) refreshPins()
+            }
+        }
+    }
+
+    private fun guestPins(): List<String> =
+        pinPreferences.getString("guest_shelf_pins", "").orEmpty().split(',').filter(String::isNotBlank)
+
+    private suspend fun refreshPins() {
+        pinMutex.withLock {
+            val identity = account.first()
+            if (identity == null) {
+                pinnedKeys.value = guestPins()
+            } else {
+                val result = serverRepository.getShelfPins()
+                if (account.first() == identity) result.onSuccess { pinnedKeys.value = it }
+            }
+        }
+    }
+
+    fun reloadPins() {
+        viewModelScope.launch { refreshPins() }
+    }
+
+    fun setSelectedPinned(pinned: Boolean) {
+        val keys = uiState.value.selectedBooks.map { it.shelfPinKey() }.distinct()
+        if (keys.isEmpty()) return
+        viewModelScope.launch {
+            pinMutex.withLock {
+                val identity = account.first()
+                val result = if (identity == null) {
+                    val previous = guestPins()
+                    val next = if (pinned) (keys + previous).distinct() else previous - keys.toSet()
+                    pinPreferences.edit().putString("guest_shelf_pins", next.joinToString(",")).apply()
+                    Result.success(next)
+                } else {
+                    serverRepository.changeShelfPins(keys, pinned)
+                }
+                if (account.first() != identity) return@withLock
+                result.onSuccess {
+                    pinnedKeys.value = it
+                    pinMessage.value = null
+                    setManagementMode(false)
+                }.onFailure { pinMessage.value = "置顶更新失败，请检查云端连接后重试" }
+            }
+        }
+    }
 
     private val baseControls = combine(
         _query,
@@ -149,8 +232,14 @@ class ShelfViewModel(
         )
     }
 
-    val uiState: StateFlow<ShelfUiState> = combine(localUiState, _remoteBooks) { state, remoteBooks ->
-        state.copy(remoteBooks = remoteBooks)
+    val uiState: StateFlow<ShelfUiState> = combine(localUiState, _remoteBooks, _selectedIds, pinnedKeys, pinMessage) {
+        state, remoteBooks, selection, pins, message ->
+        state.copy(
+            remoteBooks = remoteBooks,
+            selectedIds = selection.intersect((state.books + remoteBooks).map { it.id }.toSet()),
+            pinnedKeys = pins,
+            pinMessage = message
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ShelfUiState())
 
     fun setQuery(query: String) {
@@ -200,6 +289,15 @@ class ShelfViewModel(
         }
     }
 
+    fun beginSelection(id: String) {
+        _selectedIds.value = setOf(id)
+        _managementMode.value = true
+    }
+
+    fun selectBooks(ids: List<String>) {
+        _selectedIds.value = ids.toSet()
+    }
+
     fun toggleBookSelection(id: String) {
         _selectedIds.update { selected ->
             if (id in selected) selected - id else selected + id
@@ -207,10 +305,7 @@ class ShelfViewModel(
     }
 
     fun selectAllVisible() {
-        _selectedIds.value = uiState.value.filteredBooks
-            .filterNot { it.id.startsWith("server:") }
-            .map { it.id }
-            .toSet()
+        selectBooks(uiState.value.filteredBooks.map { it.id })
     }
 
     fun clearSelection() {
@@ -231,7 +326,14 @@ class ShelfViewModel(
         val ids = _selectedIds.value
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            ids.forEach { id -> bookRepository.setFavorite(id, favorite) }
+            ids.forEach { id ->
+                val remote = id.removePrefix("server:").toLongOrNull().takeIf { id.startsWith("server:") }
+                if (remote == null) bookRepository.setFavorite(id, favorite)
+                else if (uiState.value.remoteBooks.any { it.id == id && it.favorite != favorite }) {
+                    serverRepository.toggleFavorite(remote)
+                }
+            }
+            if (ids.any { it.startsWith("server:") }) refreshRemoteShelf()
         }
     }
 
@@ -239,7 +341,12 @@ class ShelfViewModel(
         val ids = _selectedIds.value
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            ids.forEach { id -> bookRepository.setShelved(id, false) }
+            ids.forEach { id ->
+                val remote = id.removePrefix("server:").toLongOrNull().takeIf { id.startsWith("server:") }
+                if (remote == null) bookRepository.setShelved(id, false)
+                else serverRepository.removeFromShelf(remote)
+            }
+            if (ids.any { it.startsWith("server:") }) refreshRemoteShelf()
             _selectedIds.value = emptySet()
             _managementMode.value = false
         }
@@ -351,7 +458,10 @@ class ShelfViewModel(
             initializer {
                 val app = this[APPLICATION_KEY] as Application
                 val locator = ServiceLocator.get(app)
-                ShelfViewModel(locator.bookRepository, locator.serverRepository, createSavedStateHandle())
+                ShelfViewModel(
+                    locator.bookRepository, locator.serverRepository, createSavedStateHandle(),
+                    ShelfPreferences.preferences(app)
+                )
             }
         }
     }

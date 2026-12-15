@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LocalMall
 import androidx.compose.material.icons.filled.Settings
@@ -68,7 +69,8 @@ import com.aibook.android.feature.store.BookStoreScreen
 import com.aibook.android.feature.store.StoreRemoteBookDetailScreen
 import com.aibook.android.feature.store.StoreCategoryScreen
 import com.aibook.android.feature.store.StoreSearchScreen
-import com.aibook.android.feature.server.ServerLibraryScreen
+import com.aibook.android.feature.store.LocalStoreSearchScreen
+import com.aibook.android.feature.server.CloudStoreScreen
 import com.aibook.android.feature.server.ServerLibrarySection
 import com.aibook.android.feature.server.BookListEditorScreen
 import com.aibook.android.feature.server.BackendBookDetailScreen
@@ -87,7 +89,8 @@ private data class BottomTab(
 
 private val bottomTabs = listOf(
     BottomTab(Screen.Shelf, "书架", Icons.Default.Book),
-    BottomTab(Screen.Store, "书城", Icons.Default.LocalMall),
+    BottomTab(Screen.Store, "本地书城", Icons.Default.LocalMall),
+    BottomTab(Screen.ServerLibrary, "云端书城", Icons.Default.Cloud),
     BottomTab(Screen.Opds, "发现", Icons.Default.Explore),
     BottomTab(Screen.Settings, "设置", Icons.Default.Settings)
 )
@@ -96,12 +99,6 @@ private val bottomTabs = listOf(
 fun AiBookApp(initialDebugRoute: String? = null) {
     val navController = rememberNavController()
     val scanViewModel: ScanDirectoryViewModel = viewModel(factory = ScanDirectoryViewModel.Factory)
-    val navigateDiscoverySource: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(Screen.Store.route) { inclusive = false }
-            launchSingleTop = true
-        }
-    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -121,20 +118,23 @@ fun AiBookApp(initialDebugRoute: String? = null) {
         Screen.ShelfSortFilter.route,
         Screen.BookDetail.route -> Screen.Shelf.route
         Screen.StoreCategory.route,
+        Screen.LocalStoreSearch.route -> Screen.Store.route
         Screen.StoreSearch.route,
         Screen.StoreOpds.route,
         Screen.OpdsServiceDetail.route,
         Screen.OpdsCategories.route,
         Screen.OpdsCategoryBooks.route,
+        Screen.StoreRemoteBookDetail.route -> Screen.Opds.route
         Screen.ServerLibrary.route,
+        Screen.PersonalLibrary.route,
+        Screen.PersonalLibraryList.route,
         Screen.BackendRecent.route,
         Screen.BackendFavorites.route,
         Screen.BackendBooklists.route,
         Screen.BackendBookListDetail.route,
         Screen.NewBookList.route,
-        Screen.EditBookList.route -> Screen.Store.route
-        Screen.StoreRemoteBookDetail.route,
-        Screen.RemoteBookDetail.route -> Screen.Store.route
+        Screen.EditBookList.route,
+        Screen.RemoteBookDetail.route -> Screen.ServerLibrary.route
         Screen.OpdsAddSource.route -> Screen.Opds.route
         Screen.ImportBooks.route -> Screen.Opds.route
         Screen.ScanDirectories.route -> Screen.Settings.route
@@ -159,12 +159,12 @@ fun AiBookApp(initialDebugRoute: String? = null) {
         Screen.BackendFavorites.route,
         Screen.BackendBooklists.route,
         Screen.BackendBookListDetail.route,
+        Screen.PersonalLibrary.route,
+        Screen.PersonalLibraryList.route,
         Screen.StoreRemoteBookDetail.route,
-        Screen.RemoteBookDetail.route,
         Screen.ShelfFolders.route,
         Screen.ShelfFolderDetail.route,
-        Screen.ShelfList.route,
-        Screen.BookDetail.route
+        Screen.ShelfList.route
     )
     val showBottomBar = currentRoute in bottomBarRoutes
 
@@ -242,6 +242,8 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                             navController.navigate(Screen.RemoteReader.createRoute(bookId))
                         },
                         onFoldersClick = { navController.navigate(Screen.ShelfFolders.route) },
+                        onFolderClick = { navController.navigate(Screen.ShelfFolderDetail.createRoute(it)) },
+                        onRemoteBookClick = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
                         onRecentReadingClick = { navController.navigate(Screen.RecentReading.route) },
                         onSortClick = { navController.navigate(Screen.ShelfSortFilter.route) },
                         initialViewMode = 0
@@ -255,6 +257,8 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                         onReadClick = { navController.navigate(Screen.Reader.createRoute(it)) },
                         onRemoteReadClick = { navController.navigate(Screen.RemoteReader.createRoute(it)) },
                         onFoldersClick = { navController.navigate(Screen.ShelfFolders.route) },
+                        onFolderClick = { navController.navigate(Screen.ShelfFolderDetail.createRoute(it)) },
+                        onRemoteBookClick = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
                         onRecentReadingClick = { navController.navigate(Screen.RecentReading.route) },
                         onSortClick = { navController.navigate(Screen.ShelfSortFilter.route) },
                         initialViewMode = 1
@@ -275,8 +279,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 PaddedScreen(paddingValues) {
                     ShelfFoldersScreen(
                         onBack = { navController.popBackStack() },
-                        onFolderClick = { navController.navigate(Screen.ShelfFolderDetail.createRoute(it)) },
-                        onCreateClick = { navController.navigate(Screen.NewShelfFolder.route) }
+                        onFolderClick = { navController.navigate(Screen.ShelfFolderDetail.createRoute(it)) }
                     )
                 }
             }
@@ -338,16 +341,8 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             composable(Screen.Store.route) {
                 PaddedScreen(paddingValues) {
                     BookStoreScreen(
-                        onServerLibraryClick = { navigateDiscoverySource(Screen.ServerLibrary.route) },
-                        onCategoryClick = { navController.navigate(Screen.StoreCategory.route) },
-                        onSearchClick = { navController.navigate(Screen.StoreSearch.route) },
-                        onDownloadsClick = { navController.navigate(Screen.Downloads.route) },
-                        onBookClick = { bookId ->
-                            navController.navigate(Screen.BookDetail.createRoute(bookId))
-                        },
-                        onRemoteBookClick = { bookId ->
-                            navController.navigate(Screen.StoreRemoteBookDetail.createRoute(bookId))
-                        }
+                        onSearchClick = { navController.navigate(Screen.LocalStoreSearch.route) },
+                        onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
                     )
                 }
             }
@@ -416,24 +411,44 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             }
             composable(Screen.ServerLibrary.route) {
                 PaddedScreen(paddingValues) {
-                    ServerLibraryScreen(
-                        onAudiobooksClick = { navController.navigate("audiobooks") },
-                        onLocalLibraryClick = { navigateDiscoverySource(Screen.Store.route) },
-                        onOpdsClick = { navigateDiscoverySource(Screen.StoreOpds.route) },
-                        onReadBook = { bookId -> navController.navigate(Screen.RemoteReader.createRoute(bookId)) },
-                        onBookClick = { bookId -> navController.navigate(Screen.RemoteBookDetail.createRoute(bookId)) },
-                        onSectionClick = { section ->
-                            val route = when (section) {
-                                ServerLibrarySection.ALL -> Screen.BackendRecent.route
-                                ServerLibrarySection.FAVORITES -> Screen.BackendFavorites.route
-                                ServerLibrarySection.SHELF -> Screen.BackendRecent.route
-                                ServerLibrarySection.LISTS -> Screen.BackendBooklists.route
-                            }
-                            navController.navigate(route)
+                    CloudStoreScreen(
+                        onAudiobooks = { navController.navigate("audiobooks") },
+                        onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
+                        onBook = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
+                        onBookList = { navController.navigate(Screen.BackendBookListDetail.createRoute(it)) },
+                        onLibrary = { navController.navigate(Screen.PersonalLibrary.createRoute(it)) },
+                        onLibraryList = { libraryId, listId ->
+                            navController.navigate(Screen.PersonalLibraryList.createRoute(libraryId, listId))
                         },
-                        onBookListClick = { navController.navigate(Screen.BackendBookListDetail.createRoute(it)) },
-                        onSearchClick = { navController.navigate(Screen.StoreSearch.route) }
+                        onCreateList = { navController.navigate(Screen.NewBookList.route) }
                     )
+                }
+            }
+            listOf(Screen.PersonalLibrary, Screen.PersonalLibraryList).forEach { destination ->
+                composable(
+                    route = destination.route,
+                    arguments = buildList {
+                        add(navArgument("libraryId") { type = NavType.LongType })
+                        if (destination == Screen.PersonalLibraryList) {
+                            add(navArgument("listId") { type = NavType.LongType })
+                        }
+                    }
+                ) { entry ->
+                    PaddedScreen(paddingValues) {
+                        CloudStoreScreen(
+                            libraryId = entry.arguments?.getLong("libraryId"),
+                            libraryListId = entry.arguments?.takeIf { it.containsKey("listId") }?.getLong("listId"),
+                            onBack = { navController.popBackStack() },
+                            onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
+                            onBook = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
+                            onBookList = { navController.navigate(Screen.BackendBookListDetail.createRoute(it)) },
+                            onLibrary = { navController.navigate(Screen.PersonalLibrary.createRoute(it)) },
+                            onLibraryList = { libraryId, listId ->
+                                navController.navigate(Screen.PersonalLibraryList.createRoute(libraryId, listId))
+                            },
+                            onCreateList = { navController.navigate(Screen.NewBookList.route) }
+                        )
+                    }
                 }
             }
             composable(Screen.BackendRecent.route) {
@@ -472,13 +487,17 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 arguments = listOf(navArgument("listId") { type = NavType.LongType })
             ) { entry ->
                 PaddedScreen(paddingValues) {
-                    BackendCollectionScreen(
-                        section = ServerLibrarySection.LISTS,
-                        title = "书单详情",
-                        listId = entry.arguments?.getLong("listId"),
-                        columns = 3,
+                    val listId = entry.arguments?.getLong("listId") ?: return@PaddedScreen
+                    CloudStoreScreen(
+                        globalListId = listId,
                         onBack = { navController.popBackStack() },
-                        onBookClick = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) }
+                        onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
+                        onBook = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
+                        onBookList = {},
+                        onLibrary = {},
+                        onLibraryList = { _, _ -> },
+                        onCreateList = {},
+                        onEditBookList = { navController.navigate(Screen.EditBookList.createRoute(listId)) }
                     )
                 }
             }
@@ -513,6 +532,14 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                         onRemoteBookClick = { bookId ->
                             navController.navigate(Screen.StoreRemoteBookDetail.createRoute(bookId))
                         }
+                    )
+                }
+            }
+            composable(Screen.LocalStoreSearch.route) {
+                PaddedScreen(paddingValues) {
+                    LocalStoreSearchScreen(
+                        onBack = { navController.popBackStack() },
+                        onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
                     )
                 }
             }
@@ -719,7 +746,12 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                     BackendBookDetailScreen(
                         bookId = entry.arguments?.getLong("bookId") ?: 0L,
                         onBack = { navController.popBackStack() },
-                        onRead = { navController.navigate(Screen.RemoteReader.createRoute(it)) }
+                        onRead = { id, versionId, localId ->
+                            navController.navigate(
+                                if (localId == null) Screen.RemoteReader.createRoute(id, versionId)
+                                else Screen.Reader.createRoute(localId)
+                            )
+                        }
                     )
                 }
             }
@@ -754,11 +786,15 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             }
             composable(
                 route = Screen.RemoteReader.route,
-                arguments = listOf(navArgument("bookId") { type = NavType.LongType })
+                arguments = listOf(
+                    navArgument("bookId") { type = NavType.LongType },
+                    navArgument("versionId") { type = NavType.LongType; defaultValue = -1L }
+                )
             ) { backStackEntry ->
                 val bookId = backStackEntry.arguments?.getLong("bookId") ?: 0L
                 RemoteBookReaderRoute(
                     bookId = bookId,
+                    initialVersionId = backStackEntry.arguments?.getLong("versionId")?.takeIf { it > 0 },
                     onBack = { navController.popBackStack() }
                 )
             }

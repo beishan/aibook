@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun RemoteBookReaderRoute(bookId: Long, onBack: () -> Unit) {
+fun RemoteBookReaderRoute(bookId: Long, onBack: () -> Unit, initialVersionId: Long? = null) {
     val context = LocalContext.current
     val repository = remember(context) { ServiceLocator.get(context).serverRepository }
     val scope = rememberCoroutineScope()
@@ -62,7 +62,7 @@ fun RemoteBookReaderRoute(bookId: Long, onBack: () -> Unit) {
         error = null
         try {
             val loadedVersions = repository.getBookVersions(bookId).getOrThrow()
-            val openedVersionId = activeVersionId.takeIf { opened }
+            val openedVersionId = activeVersionId.takeIf { opened } ?: initialVersionId
             val missingOpenedVersion = openedVersionId != null && loadedVersions.none { it.id == openedVersionId }
             val selected = resolveReaderVersion(loadedVersions,
                 openedVersionId.takeUnless { missingOpenedVersion })

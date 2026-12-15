@@ -26,7 +26,15 @@ data class BookDTO(
     val notes: String? = null,
     val chapterInfo: String? = null,
     val createdAt: String? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val seriesName: String? = null,
+    val seriesIndex: Double? = null,
+    val categoryPath: String? = null,
+    val sourceType: String? = null,
+    val sourceSiteName: String? = null,
+    val chapterCount: Int? = null,
+    val coverHidden: Boolean? = null,
+    val onShelf: Boolean? = null
 )
 
 @Serializable

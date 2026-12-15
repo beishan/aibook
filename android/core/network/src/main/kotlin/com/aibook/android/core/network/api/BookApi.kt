@@ -31,7 +31,10 @@ interface BookApi {
         @Query("sortBy") sortBy: String = "createdAt",
         @Query("sortDir") sortDir: String = "desc",
         @Query("format") format: String? = null,
-        @Query("status") status: String? = null
+        @Query("status") status: String? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("categoryId") categoryId: Long? = null,
+        @Query("includeChildren") includeChildren: Boolean = false
     ): BookPage
 
     @GET("api/books/search")

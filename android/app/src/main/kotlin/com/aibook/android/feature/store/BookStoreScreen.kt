@@ -82,6 +82,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
@@ -92,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.CoverSourceBadge
 import com.aibook.android.ui.design.DetailActionButton
@@ -110,95 +113,36 @@ import com.aibook.android.core.data.repository.DownloadStatus
 
 @Composable
 fun BookStoreScreen(
-    onServerLibraryClick: () -> Unit = {},
-    onCategoryClick: () -> Unit = {},
-    onSearchClick: () -> Unit = {},
-    onDownloadsClick: () -> Unit = {},
-    onBookClick: (String) -> Unit = {},
-    onRemoteBookClick: (String) -> Unit = {},
-    initialSourceIndex: Int = 0,
+    onSearchClick: () -> Unit,
+    onBookClick: (String) -> Unit,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("store_prefs", Context.MODE_PRIVATE) }
-    // 新视觉稿仅保留卡片与列表两种模式，并兼容清理旧版本保存的 2/3 模式。
-    var viewMode by remember { mutableIntStateOf(prefs.getInt("view_mode", 0).coerceIn(0, 1)) }
-    var collectionFilter by remember { mutableIntStateOf(0) }
-    var managementMode by remember { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableIntStateOf(0) }
+    var sort by rememberSaveable { mutableStateOf(StoreSortOption.RECENT) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var managementMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var shelfRemovalBook by remember { mutableStateOf<StoreBook?>(null) }
-    var sourceIndex by remember { mutableIntStateOf(initialSourceIndex.coerceIn(0, 1)) }
-    val sourceBooks = uiState.filteredBooks.filter {
-        if (sourceIndex == 0) it.kind == StoreItemKind.LOCAL else it.kind == StoreItemKind.OPDS
-    }
-    val filteredBooks = sourceBooks.filter { book ->
-        when (collectionFilter) {
-            1 -> if (sourceIndex == 0) book.shelved else book.isDownloaded
-            2 -> if (sourceIndex == 0) !book.shelved else !book.isDownloaded
-            else -> true
-        }
+    val filteredBooks = remember(uiState.books, sort) {
+        uiState.books.filter { it.kind == StoreItemKind.LOCAL }.sortedWith(sort.comparator)
     }
     val localBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL }
     val selectedLocalBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL && it.id in selectedIds }
     val allLocalSelected = localBooks.isNotEmpty() && localBooks.all { it.id in selectedIds }
-    val openBook: (StoreBook) -> Unit = { book ->
-        when {
-            book.kind == StoreItemKind.LOCAL -> onBookClick(book.id)
-            book.downloadedLocalId != null -> onBookClick(book.downloadedLocalId)
-            book.kind == StoreItemKind.OPDS -> onRemoteBookClick(book.id)
-        }
-    }
-
     DesignPage(
-        title = if (managementMode) {
-            "已选 ${selectedLocalBooks.size} 本"
-        } else if (sourceIndex == 0) {
-            "本地书籍"
-        } else {
-            "OPDS 书籍"
-        },
+        title = if (managementMode) "已选 ${selectedLocalBooks.size} 本" else "本地书城",
         modifier = Modifier.fillMaxSize(),
         actions = {
-            Icon(
-                Icons.Default.Download,
-                contentDescription = "下载管理",
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDownloadsClick
-                )
-            )
-            Icon(
-                Icons.Default.Search,
-                contentDescription = "全局搜索",
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onSearchClick
-                )
-            )
-            Icon(
-                Icons.Default.FilterList,
-                contentDescription = "筛选",
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onCategoryClick
-                )
-            )
-            if (sourceIndex == 0) {
-                Text(
-                    if (managementMode) "取消" else "管理",
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        managementMode = !managementMode
-                        selectedIds = emptySet()
-                    }
-                )
+            IconButton(onClick = onSearchClick) {
+                Icon(Icons.Default.Search, contentDescription = "搜索本地书籍")
+            }
+            TextButton(onClick = {
+                managementMode = !managementMode
+                selectedIds = emptySet()
+            }) {
+                Text(if (managementMode) "完成" else "管理")
             }
         }
     ) {
@@ -206,38 +150,6 @@ fun BookStoreScreen(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
-            SlidingSegmentedControl(
-                options = listOf("本地书籍", "OPDS", "云端"),
-                selectedIndex = sourceIndex,
-                onSelected = {
-                    when (it) {
-                        0, 1 -> {
-                            sourceIndex = it
-                            collectionFilter = 0
-                            managementMode = false
-                            selectedIds = emptySet()
-                        }
-                        2 -> onServerLibraryClick()
-                    }
-                }
-            )
-            SlidingSegmentedControl(
-                options = if (sourceIndex == 0) {
-                    listOf(
-                        "全部 ${sourceBooks.size}",
-                        "已加入 ${sourceBooks.count { it.shelved }}",
-                        "未加入 ${sourceBooks.count { !it.shelved }}"
-                    )
-                } else {
-                    listOf(
-                        "全部 ${sourceBooks.size}",
-                        "已下载 ${sourceBooks.count { it.isDownloaded }}",
-                        "未下载 ${sourceBooks.count { !it.isDownloaded }}"
-                    )
-                },
-                selectedIndex = collectionFilter,
-                onSelected = { collectionFilter = it }
-            )
             actionState.message?.let { message ->
                 SoftCard(color = Color.White) {
                     Row(
@@ -285,22 +197,26 @@ fun BookStoreScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        if (sourceIndex == 0) "我的本地书库" else "可下载书籍",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("全部藏书", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("共 ${filteredBooks.size} 本", color = DesignTokens.SoftText)
                 }
-                SlidingSegmentedControl(
-                    options = listOf("卡片", "列表"),
-                    selectedIndex = viewMode,
-                    onSelected = { mode ->
-                        viewMode = mode
-                        prefs.edit().putInt("view_mode", mode).apply()
-                    },
-                    modifier = Modifier.width(156.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) {
+                            Text(if (sort == StoreSortOption.RECENT) "最近导入 ▾" else "按书名 ▾")
+                        }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            listOf(StoreSortOption.RECENT to "最近导入", StoreSortOption.TITLE to "按书名")
+                                .forEach { (option, label) ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                                        sort = option
+                                        sortMenu = false
+                                    })
+                                }
+                        }
+                    }
+                    BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+                }
             }
             when (viewMode) {
                 0 -> {
@@ -322,7 +238,7 @@ fun BookStoreScreen(
                                     if (managementMode && it.kind == StoreItemKind.LOCAL) {
                                         selectedIds = toggleSelection(selectedIds, it.id)
                                     } else {
-                                        openBook(it)
+                                        onBookClick(it.id)
                                     }
                                 },
                                 onDownloadClick = viewModel::downloadRemoteBook,
@@ -349,7 +265,7 @@ fun BookStoreScreen(
                                     if (managementMode && it.kind == StoreItemKind.LOCAL) {
                                         selectedIds = toggleSelection(selectedIds, it.id)
                                     } else {
-                                        openBook(it)
+                                        onBookClick(it.id)
                                     }
                                 },
                                 onDownloadClick = viewModel::downloadRemoteBook,
@@ -868,6 +784,53 @@ fun StoreCategoryScreen(
         ) {
             gridItems(filteredBooks) { book ->
                 CategoryBookCard(book, openBook)
+            }
+        }
+    }
+}
+
+@Composable
+fun LocalStoreSearchScreen(
+    onBack: () -> Unit,
+    onBookClick: (String) -> Unit,
+    viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
+) {
+    val books by viewModel.books.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val results = remember(books, query) {
+        if (query.isBlank()) emptyList() else StoreCatalog.filterAndSort(
+            books.filter { it.kind == StoreItemKind.LOCAL },
+            StoreCatalogFilter(query = query.trim())
+        )
+    }
+    DesignPage(title = "搜索本地书籍", compactHeader = true, navigation = {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+    }) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("输入书名或作者") },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            singleLine = true
+        )
+        LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+        if (query.isNotBlank() && results.isEmpty()) {
+            Text("没有匹配的本地书籍", Modifier.padding(vertical = 16.dp))
+        }
+        LazyColumn {
+            items(results, key = { it.id }) { book ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onBookClick(book.id) }.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BookCover(book.title, imageUri = book.coverUri, width = 50.dp, height = 75.dp)
+                    Column {
+                        Text(book.title, fontWeight = FontWeight.SemiBold)
+                        Text("${book.author} · ${book.format}")
+                    }
+                }
             }
         }
     }

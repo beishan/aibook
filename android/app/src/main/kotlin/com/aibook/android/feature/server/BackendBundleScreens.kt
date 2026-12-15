@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +50,11 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -60,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,6 +93,9 @@ import com.aibook.android.core.network.api.dto.BookVersionDTO
 import com.aibook.android.core.network.api.dto.BookDTO
 import com.aibook.android.core.network.api.dto.ReadingProgressDTO
 import com.aibook.android.di.ServiceLocator
+import com.aibook.android.feature.reader.RemoteReaderSource
+import com.aibook.android.feature.reader.resolveRemoteReaderSource
+import com.aibook.android.core.network.api.PersonalLibrary
 import com.aibook.android.ui.design.BookCollectionScreen
 import com.aibook.android.ui.design.BookCollectionState
 import com.aibook.android.ui.design.BookCover
@@ -108,8 +120,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -470,6 +484,8 @@ data class BackendBookDetailState(
     val versions: List<BookVersionDTO> = emptyList(),
     val selectedVersionId: Long? = null,
     val selectingVersion: Boolean = false,
+    val downloadVisibleInStore: Boolean = false,
+    val downloadedBookId: String? = null,
     val loading: Boolean = true,
     val book: BookDTO? = null,
     val coverUrl: String? = null,
@@ -497,8 +513,16 @@ class BackendBookDetailViewModel(
         _downloadState.value = BackendBookDownloadState.CHECKING
         downloadObserver = viewModelScope.launch {
             combine(bookRepository.observeBooks(), downloadTaskRepository.observeAll()) { books, tasks ->
-                resolveBackendBookDownloadState(id, books, tasks)
-            }.flowOn(Dispatchers.IO).collect { _downloadState.value = it }
+                val downloaded = resolveRemoteReaderSource(id, books) as? RemoteReaderSource.Downloaded
+                Triple(
+                    resolveBackendBookDownloadState(id, books, tasks),
+                    books.any { it.id == downloaded?.localBookId && it.visibleInStore },
+                    downloaded?.localBookId
+                )
+            }.flowOn(Dispatchers.IO).collect { (download, visible, localId) ->
+                _downloadState.value = download
+                _state.update { it.copy(downloadVisibleInStore = visible, downloadedBookId = localId) }
+            }
         }
         if (CloudMockData.enabled) {
             val book = CloudMockData.book(id)
@@ -538,7 +562,9 @@ class BackendBookDetailViewModel(
                     progress = progressResult.getOrNull(),
                     versions = versions,
                     selectedVersionId = selectedVersion?.id,
-                    onShelf = id in shelfIds
+                    onShelf = id in shelfIds,
+                    downloadVisibleInStore = _state.value.downloadVisibleInStore,
+                    downloadedBookId = _state.value.downloadedBookId
                 )
             }.onFailure { _state.update { current -> current.copy(loading = false, error = it.message ?: "加载失败") } }
         }
@@ -570,15 +596,17 @@ class BackendBookDetailViewModel(
         if (CloudMockData.enabled) {
             _state.update {
                 val removing = it.onShelf
-                it.copy(onShelf = !removing, message = if (removing) "已从 Mock 书架移出" else "已加入 Mock 书架")
+                it.copy(onShelf = !removing, message = null)
             }
             return
         }
         viewModelScope.launch {
             val removing = _state.value.onShelf
             val result = if (removing) repository.removeFromShelf(id) else repository.addToShelf(id)
-            result.onSuccess { _state.update { it.copy(onShelf = !removing, message = if (removing) "已移出书架" else "已加入书架") } }
-                .onFailure { error -> _state.update { it.copy(message = error.message ?: "操作失败") } }
+            result.onSuccess {
+                _state.value.downloadedBookId?.let { localId -> bookRepository.setShelved(localId, !removing) }
+                _state.update { it.copy(onShelf = !removing, message = null) }
+            }.onFailure { error -> _state.update { it.copy(message = error.message ?: "操作失败") } }
         }
     }
 
@@ -587,14 +615,28 @@ class BackendBookDetailViewModel(
         if (CloudMockData.enabled) {
             _state.update { state ->
                 val favorite = state.book?.isFavorite != true
-                state.copy(book = state.book?.copy(isFavorite = favorite), message = if (favorite) "已加入 Mock 收藏" else "已取消 Mock 收藏")
+                state.copy(book = state.book?.copy(isFavorite = favorite), message = null)
             }
             return
         }
         viewModelScope.launch {
             repository.toggleFavorite(id).onSuccess {
-                _state.update { state -> state.copy(book = state.book?.copy(isFavorite = state.book.isFavorite != true), message = "收藏状态已更新") }
+                _state.update { state -> state.copy(book = state.book?.copy(isFavorite = state.book.isFavorite != true), message = null) }
             }.onFailure { error -> _state.update { it.copy(message = error.message ?: "操作失败") } }
+        }
+    }
+
+    fun importDownloadedBook() {
+        val id = _state.value.book?.id ?: return
+        viewModelScope.launch {
+            val books = bookRepository.observeBooks().first()
+            val source = resolveRemoteReaderSource(id, books) as? RemoteReaderSource.Downloaded
+            if (source == null) {
+                _state.update { it.copy(message = "本机下载文件不可用") }
+            } else {
+                bookRepository.restoreToStore(source.localBookId)
+                _state.update { it.copy(downloadVisibleInStore = true, message = "已导入本地书城") }
+            }
         }
     }
 
@@ -620,7 +662,7 @@ class BackendBookDetailViewModel(
         viewModelScope.launch {
             runCatching { downloadQueue.enqueueServer(id, book.title, book.format) }
                 .onSuccess {
-                    _state.update { state -> state.copy(message = "已加入下载队列，完成后会自动加入本地书架") }
+                    _state.update { state -> state.copy(message = "已加入下载队列") }
                 }
                 .onFailure { error ->
                     _state.update { state -> state.copy(message = error.message ?: "加入下载队列失败") }
@@ -644,126 +686,297 @@ class BackendBookDetailViewModel(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BackendBookDetailScreen(
     bookId: Long,
     onBack: () -> Unit,
-    onRead: (Long) -> Unit,
+    onRead: (Long, Long?, String?) -> Unit,
     viewModel: BackendBookDetailViewModel = viewModel(factory = BackendBookDetailViewModel.Factory)
 ) {
     val state by viewModel.state.collectAsState()
     val downloadState by viewModel.downloadState.collectAsState()
-    val context = LocalContext.current
-    var showMore by remember { mutableStateOf(false) }
-    var localMessage by remember { mutableStateOf<String?>(null) }
+    val application = LocalContext.current.applicationContext as Application
+    val repository = remember(application) { ServiceLocator.get(application).serverRepository }
+    var versionPicker by remember { mutableStateOf(false) }
+    var assignment by remember { mutableStateOf<String?>(null) }
+    var message by remember(bookId) { mutableStateOf<String?>(null) }
     LaunchedEffect(bookId) { viewModel.load(bookId) }
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DesignTokens.PagePadding),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-    ) {
-        BookDetailTopBar(
-            favorite = state.book?.isFavorite == true,
-            onBack = onBack,
-            onShare = {
-                state.book?.let { book ->
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, listOf(book.title, book.author).filterNotNull().joinToString("\n"))
-                    }, "分享书籍"))
-                }
-            },
-            onFavorite = viewModel::toggleFavorite,
-            onMore = { showMore = true }
-        )
-        CloudMockNotice()
-        DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-            DropdownMenuItem(text = { Text("刷新书籍信息") }, onClick = { showMore = false; viewModel.load(bookId) })
-            DropdownMenuItem(text = { Text("云端书籍 ID：$bookId") }, onClick = { showMore = false })
-        }
-        when {
-            state.loading -> BookCollectionScreen(BookCollectionState.Loading, onBookClick = {})
-            state.error != null -> BookCollectionScreen(BookCollectionState.Error(state.error.orEmpty()), onBookClick = {}, onRetry = { viewModel.load(bookId) })
-            state.book != null -> {
-                val book = state.book!!
-                val selectedVersion = state.versions.firstOrNull { it.id == state.selectedVersionId }
-                val progress = state.progress?.totalProgress?.coerceIn(0, 100) ?: 0
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space16),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    BookCover(book.title, width = 132.dp, height = 204.dp, imageUri = state.coverUrl)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                        Text(book.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 3)
-                        Text(book.author ?: "未知作者", style = MaterialTheme.typography.titleMedium)
-                        DetailTag(book.categoryName ?: "我的书库")
-                        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                            book.tagNames.orEmpty().take(2).forEach { DetailTag(it) }
-                        }
-                        Text(
-                            listOfNotNull(
-                                "$progress%",
-                                state.progress?.currentChapterTitle ?: book.chapterInfo
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        WarmProgress(progress / 100f, Modifier.fillMaxWidth())
-                        DetailPrimaryButton(if (progress > 0) "继续阅读" else "开始阅读") {
-                            if (CloudMockData.enabled) localMessage = "Mock 数据仅用于页面预览，暂不提供正文阅读"
-                            else if (!state.selectingVersion) onRead(bookId)
-                        }
-                    }
-                }
-                if (state.versions.isNotEmpty()) {
-                    Text("书籍版本", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        SlidingSegmentedControl(
-                            options = state.versions.map { "${it.displayName} · ${it.format.uppercase()}" },
-                            selectedIndex = state.versions.indexOfFirst { it.id == state.selectedVersionId }.coerceAtLeast(0),
-                            onSelected = { index ->
-                                if (!state.selectingVersion) viewModel.selectVersion(state.versions[index].id)
-                            },
-                            modifier = Modifier.width((state.versions.size * 210).dp)
-                        )
-                    }
-                    if (state.selectingVersion) Text("正在保存版本选择…", color = DesignTokens.SoftText)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                    DetailActionButton(Icons.AutoMirrored.Filled.MenuBook, if (state.onShelf) "已在书架" else "加入书架", state.onShelf, viewModel::toggleShelf)
-                    DetailActionButton(
-                        if (book.isFavorite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        if (book.isFavorite == true) "已收藏" else "收藏",
-                        book.isFavorite == true,
-                        viewModel::toggleFavorite
-                    )
-                    DetailActionButton(
-                        if (downloadState == BackendBookDownloadState.DOWNLOADED) Icons.Default.Check else Icons.Default.CloudDownload,
-                        if (selectedVersion?.primaryVersion == false) "下载主版本" else downloadState.label,
-                        downloadState == BackendBookDownloadState.DOWNLOADED
+    val book = state.book
+    val version = state.versions.firstOrNull { it.id == state.selectedVersionId }
+    val primary = version?.primaryVersion != false
+    val progress = state.progress?.totalProgress?.coerceIn(0, 100) ?: 0
+
+    Scaffold(
+        bottomBar = {
+            if (book != null && !state.loading && state.error == null) {
+                Surface {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = DesignTokens.PagePadding, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        localMessage = null
-                        viewModel.downloadToLocal()
+                        val downloaded = downloadState == BackendBookDownloadState.DOWNLOADED
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            enabled = downloadState.canDownload || (downloaded && !state.downloadVisibleInStore),
+                            onClick = {
+                                message = null
+                                if (downloaded) viewModel.importDownloadedBook() else viewModel.downloadToLocal()
+                            }
+                        ) {
+                            Text(when {
+                                downloaded && state.downloadVisibleInStore -> "已导入本地书城"
+                                downloaded -> "导入本地书城"
+                                !primary && downloadState.canDownload -> "下载主版本"
+                                else -> downloadState.label
+                            })
+                        }
+                        Button(
+                            modifier = Modifier.weight(1.4f),
+                            enabled = !state.selectingVersion,
+                            onClick = {
+                                if (CloudMockData.enabled) message = "演示数据不提供正文"
+                                else onRead(bookId, version?.id, state.downloadedBookId.takeIf { primary })
+                            }
+                        ) {
+                            Text(when {
+                                downloaded && primary -> "离线阅读"
+                                progress > 0 -> "继续阅读"
+                                else -> "开始阅读"
+                            })
+                        }
                     }
                 }
-                Text(
-                    "☁ 收藏与阅读进度将同步到云端",
-                    modifier = Modifier.fillMaxWidth(),
-                    color = DesignTokens.SoftText,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                (localMessage ?: state.message)?.let { Text(it, color = DesignTokens.Accent) }
-                DetailIntroduction(book.description?.ifBlank { "暂无简介" } ?: "暂无简介")
-                DetailInfoCard(
-                    items = listOf(
-                        DetailInfoItem("作者", book.author ?: "未知作者", Icons.Default.Person),
-                        DetailInfoItem("来源", book.categoryName ?: "我的书库", Icons.Default.Cloud),
-                        DetailInfoItem("字数 / 大小", (selectedVersion?.fileSize ?: book.fileSize)?.let(::backendFileSizeLabel) ?: "未知", Icons.Default.Storage),
-                        DetailInfoItem("格式", selectedVersion?.format ?: book.format ?: "未知", Icons.Default.Description),
-                        DetailInfoItem("最后阅读", state.progress?.lastReadAt ?: "尚未阅读", Icons.Default.AccessTime)
-                    )
-                )
-                Spacer(Modifier.height(DesignTokens.Space24))
             }
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                Text("书籍详情", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (book != null) {
+                    IconButton(onClick = { message = null; viewModel.toggleFavorite() }) {
+                        val favorite = book.isFavorite == true
+                        Icon(
+                            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (favorite) "取消收藏" else "收藏"
+                        )
+                    }
+                }
+            }
+            when {
+                state.loading -> BookCollectionScreen(BookCollectionState.Loading, onBookClick = {})
+                state.error != null -> BookCollectionScreen(
+                    BookCollectionState.Error(state.error.orEmpty()),
+                    onBookClick = {},
+                    onRetry = { viewModel.load(bookId) }
+                )
+                book != null -> Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(DesignTokens.PagePadding),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
+                ) {
+                    CloudMockNotice()
+                    SoftCard {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BookCover(book.title, width = 106.dp, height = 159.dp, imageUri = state.coverUrl.takeUnless { book.coverHidden == true })
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(book.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                book.author?.takeIf(String::isNotBlank)?.let { Text(it) }
+                                Text("分类  ${book.categoryPath ?: book.categoryName ?: "未分类"}")
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    book.tagNames.orEmpty().forEach { DetailTag(it) }
+                                }
+                            }
+                        }
+                    }
+                    if (state.versions.size > 1 && version != null) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.selectingVersion,
+                            onClick = { versionPicker = true }
+                        ) {
+                            Text("${version.displayName} · ${version.format}", Modifier.weight(1f))
+                            Text("选择版本 ›")
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { message = null; viewModel.toggleShelf() }) {
+                            Text(if (state.onShelf) "移出书架" else "加入书架")
+                        }
+                        if (!CloudMockData.enabled) {
+                            TextButton(onClick = { assignment = "书单" }) { Text("加入书单") }
+                            TextButton(onClick = { assignment = "图书馆" }) { Text("加入图书馆") }
+                        }
+                    }
+                    (message ?: state.message)?.let { Text(it, color = DesignTokens.Accent) }
+                    Text("阅读进度", style = MaterialTheme.typography.titleMedium)
+                    if (state.progress == null) {
+                        Text("当前版本暂无阅读记录")
+                    } else {
+                        Text(listOfNotNull("$progress%", state.progress?.currentChapterTitle).joinToString(" · "))
+                        WarmProgress(progress / 100f, Modifier.fillMaxWidth())
+                        state.progress?.lastReadAt?.let { Text("最后阅读  ${it.take(16).replace('T', ' ')}") }
+                    }
+                    Text("书籍版本", style = MaterialTheme.typography.titleMedium)
+                    val format = version?.format ?: book.format
+                    val size = if (version == null) book.fileSize else version.fileSize
+                    val chapters = if (version == null) book.chapterCount else version.chapterCount
+                    Text(listOfNotNull(format, size?.let(::backendFileSizeLabel), chapters?.let { "$it 章" }).joinToString(" · "))
+                    DetailIntroduction(book.description?.takeIf(String::isNotBlank) ?: "暂无简介")
+                    val source = book.sourceSiteName ?: when (book.sourceType) {
+                        "UPLOAD" -> "手动上传"
+                        "DIRECTORY_SCAN" -> "目录扫描"
+                        "CRAWLER" -> "网络采集"
+                        else -> null
+                    }
+                    val metadata = listOf(
+                        "系列" to book.seriesName?.let { name ->
+                            book.seriesIndex?.let { "$name · 第 ${it.toString().removeSuffix(".0")} 册" } ?: name
+                        },
+                        "出版社" to book.publisher,
+                        "出版日期" to book.publishDate,
+                        "ISBN" to book.isbn,
+                        "语言" to if (book.language == "zh-CN") "简体中文" else book.language,
+                        "入库来源" to source,
+                        "入库日期" to book.createdAt?.take(10)
+                    ).mapNotNull { (label, value) ->
+                        value?.takeIf(String::isNotBlank)?.let { DetailInfoItem(label, it, Icons.Default.Description) }
+                    }
+                    if (metadata.isNotEmpty()) {
+                        Text("出版与入库信息", style = MaterialTheme.typography.titleMedium)
+                        DetailInfoCard(items = metadata)
+                    }
+                }
+            }
+        }
+    }
+    if (versionPicker) {
+        ModalBottomSheet(onDismissRequest = { versionPicker = false }) {
+            Text("选择阅读版本", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+            LazyColumn(Modifier.heightIn(max = 380.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(state.versions, key = { it.id }) { item ->
+                    TextButton(onClick = {
+                        versionPicker = false
+                        viewModel.selectVersion(item.id)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.displayName)
+                            Text(listOfNotNull(item.format, item.fileSize?.let(::backendFileSizeLabel),
+                                item.chapterCount?.let { "$it 章" }).joinToString(" · "))
+                        }
+                        if (item.id == version?.id) Text("✓ 已选")
+                    }
+                }
+            }
+        }
+    }
+    assignment?.let { destination ->
+        BookAssignmentSheet(
+            repository = repository,
+            bookId = bookId,
+            destination = destination,
+            onDismiss = { assignment = null },
+            onSaved = { message = it; assignment = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookAssignmentSheet(
+    repository: ServerRepository,
+    bookId: Long,
+    destination: String,
+    onDismiss: () -> Unit,
+    onSaved: (String) -> Unit
+) {
+    val libraries = destination == "图书馆"
+    var query by remember { mutableStateOf("") }
+    var options by remember { mutableStateOf<List<PersonalLibrary>>(emptyList()) }
+    var chosen by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(libraries) {
+        try {
+            options = if (libraries) {
+                val api = repository.personalLibraries()
+                buildList {
+                    var index = 0
+                    do {
+                        val page = api.libraries("", index++)
+                        addAll(page.content)
+                    } while (page.hasMore)
+                }
+            } else {
+                repository.getBookLists().getOrThrow().map { PersonalLibrary(it.id, it.name) }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "读取${destination}失败，请关闭后重试"
+        } finally {
+            loading = false
+        }
+    }
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text("加入$destination", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(query, { query = it }, placeholder = { Text("搜索$destination") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (loading) Text("正在加载…", Modifier.padding(vertical = 8.dp))
+            LazyColumn(Modifier.heightIn(max = 330.dp)) {
+                items(options.filter { it.name.contains(query.trim(), true) }, key = { it.id }) { option ->
+                    val checked = option.id in chosen
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked,
+                            onCheckedChange = {
+                                chosen = when {
+                                    checked -> chosen - option.id
+                                    !libraries -> setOf(option.id)
+                                    chosen.size < 20 -> chosen + option.id
+                                    else -> chosen
+                                }
+                            },
+                            enabled = !busy
+                        )
+                        Text(option.name)
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            if (libraries) {
+                                val results = repository.addToLibraries(bookId, chosen.toList())
+                                val failures = results.filter { it.status == "failed" }
+                                if (failures.isEmpty()) onSaved("已处理所选图书馆")
+                                else error = failures.first().reason.ifBlank { "部分图书馆添加失败" }
+                            } else {
+                                repository.addBookToList(chosen.single(), bookId)
+                                onSaved("已加入书单")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            error = "添加失败，请重试"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = chosen.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+            ) { Text("确认加入（${chosen.size}）") }
         }
     }
 }
