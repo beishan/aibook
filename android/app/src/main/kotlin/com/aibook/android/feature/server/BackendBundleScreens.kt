@@ -3,6 +3,7 @@ package com.aibook.android.feature.server
 import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -707,7 +708,28 @@ fun BackendBookDetailScreen(
     val primary = version?.primaryVersion != false
     val progress = state.progress?.totalProgress?.coerceIn(0, 100) ?: 0
 
+    val detailHeader: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+            Text("书籍详情", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (book != null) {
+                IconButton(onClick = { message = null; viewModel.toggleFavorite() }) {
+                    val favorite = book.isFavorite == true
+                    Icon(
+                        if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        if (favorite) "取消收藏" else "收藏"
+                    )
+                }
+            }
+        }
+    }
+
     Scaffold(
+        // The application scaffold already applies the system-bar insets for this route.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (book != null && !state.loading && state.error == null) {
                 Surface {
@@ -751,33 +773,26 @@ fun BackendBookDetailScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-                Text("书籍详情", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                if (book != null) {
-                    IconButton(onClick = { message = null; viewModel.toggleFavorite() }) {
-                        val favorite = book.isFavorite == true
-                        Icon(
-                            if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            if (favorite) "取消收藏" else "收藏"
-                        )
-                    }
-                }
-            }
             when {
-                state.loading -> BookCollectionScreen(BookCollectionState.Loading, onBookClick = {})
-                state.error != null -> BookCollectionScreen(
-                    BookCollectionState.Error(state.error.orEmpty()),
-                    onBookClick = {},
-                    onRetry = { viewModel.load(bookId) }
-                )
+                state.loading -> {
+                    detailHeader()
+                    BookCollectionScreen(BookCollectionState.Loading, onBookClick = {})
+                }
+                state.error != null -> {
+                    detailHeader()
+                    BookCollectionScreen(
+                        BookCollectionState.Error(state.error.orEmpty()),
+                        onBookClick = {},
+                        onRetry = { viewModel.load(bookId) }
+                    )
+                }
                 book != null -> Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(DesignTokens.PagePadding),
+                    Modifier.weight(1f).verticalScroll(rememberScrollState())
+                        .padding(horizontal = DesignTokens.PagePadding)
+                        .padding(bottom = DesignTokens.Space16),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
                 ) {
+                    detailHeader()
                     CloudMockNotice()
                     SoftCard {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

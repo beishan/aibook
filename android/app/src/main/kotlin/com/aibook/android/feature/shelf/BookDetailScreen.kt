@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -147,6 +148,8 @@ fun BookDetailScreen(
     }
 
     Scaffold(
+        // The application scaffold already applies the system-bar insets for this route.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             currentBook?.let { active ->
                 Surface {
@@ -168,6 +171,7 @@ fun BookDetailScreen(
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             BookDetailTopBar(
+                title = "书籍详情",
                 favorite = currentBook?.favorite == true,
                 onBack = onBack,
                 onShare = { currentBook?.let { actionMessage = shareBook(context, it) } },
