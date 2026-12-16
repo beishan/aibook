@@ -30,7 +30,10 @@ sealed class Screen(val route: String) {
         fun createRoute(libraryId: Long, listId: Long) =
             "bookstore/backend/library/$libraryId/list/$listId"
     }
-    data object LocalStoreSearch : Screen("bookstore/local/search")
+    data object LocalStoreSearch : Screen("bookstore/local/search?listMode={listMode}&sortByTitle={sortByTitle}") {
+        fun createRoute(listMode: Boolean, sortByTitle: Boolean) =
+            "bookstore/local/search?listMode=$listMode&sortByTitle=$sortByTitle"
+    }
     data object BackendRecent : Screen("bookstore/backend/recent")
     data object BackendFavorites : Screen("bookstore/backend/favorites")
     data object BackendBooklists : Screen("bookstore/backend/booklists")

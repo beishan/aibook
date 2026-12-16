@@ -6,6 +6,16 @@ import kotlin.test.assertEquals
 class StoreCatalogTest {
 
     @Test
+    fun localTitleSortUsesChineseCollation() {
+        val books = listOf(
+            storeBook("local-1", "三体", "刘慈欣", "本地", "EPUB", emptyList(), StoreItemKind.LOCAL),
+            storeBook("local-2", "活着", "余华", "本地", "EPUB", emptyList(), StoreItemKind.LOCAL)
+        )
+
+        assertEquals(listOf("活着", "三体"), StoreCatalog.sortLocalBooks(books, StoreSortOption.TITLE).map { it.title })
+    }
+
+    @Test
     fun filterAppliesSourceFormatCategoryAndQueryTogether() {
         val books = listOf(
             storeBook("local-1", "本地 EPUB", "王小明", "本地", "EPUB", listOf("EPUB", "文学"), StoreItemKind.LOCAL),

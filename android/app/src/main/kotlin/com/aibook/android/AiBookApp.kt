@@ -148,6 +148,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
     }
     val bottomBarRoutes = bottomTabs.map { it.screen.route } + listOf(
         Screen.StoreCategory.route,
+        Screen.LocalStoreSearch.route,
         Screen.StoreOpds.route,
         Screen.OpdsServiceDetail.route,
         Screen.OpdsCategories.route,
@@ -178,7 +179,10 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                     selectedIndex = bottomTabs.indexOfFirst { it.screen.route == selectedBottomRoute },
                     onSelected = { index ->
                         val tab = bottomTabs[index]
-                        if (currentRoute != tab.screen.route) {
+                        val returningFromLocalSearch = tab.screen == Screen.Store &&
+                            currentRoute == Screen.LocalStoreSearch.route &&
+                            navController.popBackStack(Screen.Store.route, inclusive = false)
+                        if (!returningFromLocalSearch && currentRoute != tab.screen.route) {
                             navController.navigate(tab.screen.route) {
                                 popUpTo(navController.graph.startDestinationId) {
                                     saveState = true
@@ -317,7 +321,9 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             composable(Screen.Store.route) {
                 PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     BookStoreScreen(
-                        onSearchClick = { navController.navigate(Screen.LocalStoreSearch.route) },
+                        onSearchClick = { listMode, sortByTitle ->
+                            navController.navigate(Screen.LocalStoreSearch.createRoute(listMode, sortByTitle))
+                        },
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
                     )
                 }
@@ -511,9 +517,17 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                     )
                 }
             }
-            composable(Screen.LocalStoreSearch.route) {
-                PaddedScreen(paddingValues) {
+            composable(
+                route = Screen.LocalStoreSearch.route,
+                arguments = listOf(
+                    navArgument("listMode") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("sortByTitle") { type = NavType.BoolType; defaultValue = false }
+                )
+            ) { entry ->
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     LocalStoreSearchScreen(
+                        listMode = entry.arguments?.getBoolean("listMode") == true,
+                        sortByTitle = entry.arguments?.getBoolean("sortByTitle") == true,
                         onBack = { navController.popBackStack() },
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
                     )

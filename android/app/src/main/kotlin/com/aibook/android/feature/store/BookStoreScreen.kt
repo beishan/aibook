@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CheckCircle
@@ -117,7 +120,7 @@ import com.aibook.android.core.data.repository.DownloadStatus
 
 @Composable
 fun BookStoreScreen(
-    onSearchClick: () -> Unit,
+    onSearchClick: (listMode: Boolean, sortByTitle: Boolean) -> Unit,
     onBookClick: (String) -> Unit,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
@@ -130,73 +133,53 @@ fun BookStoreScreen(
     var managementMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val filteredBooks = remember(uiState.books, sort) {
-        uiState.books.filter { it.kind == StoreItemKind.LOCAL }.sortedWith(sort.comparator)
+        StoreCatalog.sortLocalBooks(uiState.books.filter { it.kind == StoreItemKind.LOCAL }, sort)
     }
-    val localBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL }
-    val selectedLocalBooks = filteredBooks.filter { it.kind == StoreItemKind.LOCAL && it.id in selectedIds }
-    val allLocalSelected = localBooks.isNotEmpty() && localBooks.all { it.id in selectedIds }
-    val openOrSelect: (StoreBook) -> Unit = { book ->
-        if (!managementMode) onBookClick(book.id)
-        else selectedIds = if (book.id in selectedIds) selectedIds - book.id else selectedIds + book.id
-    }
-    val beginSelection: (StoreBook) -> Unit = { book ->
-        if (!managementMode) {
-            selectedIds = setOf(book.id)
-            managementMode = true
-        }
-    }
-    DesignPage(
-        title = if (managementMode) "已选 ${selectedLocalBooks.size} 本" else "本地书城",
-        modifier = Modifier.fillMaxSize(),
-        actions = {
-            IconButton(onClick = onSearchClick) {
-                Icon(Icons.Default.Search, contentDescription = "搜索本地书籍")
-            }
-            if (managementMode) {
-                TextButton(onClick = {
-                    managementMode = false
-                    selectedIds = emptySet()
-                }) { Text("完成") }
-            }
-        }
+    val selectedLocalBooks = filteredBooks.filter { it.id in selectedIds }
+    val allLocalSelected = filteredBooks.isNotEmpty() && filteredBooks.all { it.id in selectedIds }
+    val listMode = viewMode == 1
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (listMode) 1 else 3),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(
+            start = DesignTokens.PagePadding,
+            top = 10.dp,
+            end = DesignTokens.PagePadding,
+            bottom = 8.dp + bottomPadding
+        ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (listMode) 6.dp else 14.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-        ) {
-            actionState.message?.let { message ->
-                SoftCard(color = Color.White) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(message, color = DesignTokens.SoftText, modifier = Modifier.weight(1f))
-                        Text(
-                            "关闭",
-                            color = DesignTokens.Accent,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { viewModel.clearMessage() }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
+        item(key = "local-store-title", span = { GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (managementMode) "已选 ${selectedLocalBooks.size} 本" else "本地书城",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (managementMode) {
+                    TextButton(onClick = {
+                        managementMode = false
+                        selectedIds = emptySet()
+                    }) { Text("完成") }
+                } else {
+                    IconButton(onClick = { onSearchClick(listMode, sort == StoreSortOption.TITLE) }) {
+                        Icon(Icons.Default.Search, contentDescription = "搜索本地书籍")
                     }
                 }
             }
-            if (managementMode) {
+        }
+        if (managementMode) {
+            item(key = "local-store-management", span = { GridItemSpan(maxLineSpan) }) {
                 StoreManagementBar(
                     selectedCount = selectedLocalBooks.size,
                     allLocalSelected = allLocalSelected,
-                    hasLocalBooks = localBooks.isNotEmpty(),
+                    hasLocalBooks = filteredBooks.isNotEmpty(),
                     onSelectAll = {
-                        selectedIds = if (allLocalSelected) {
-                            selectedIds - localBooks.map { it.id }.toSet()
-                        } else {
-                            selectedIds + localBooks.map { it.id }
-                        }
+                        selectedIds = if (allLocalSelected) emptySet() else filteredBooks.map { it.id }.toSet()
                     },
                     onRemove = {
                         viewModel.removeLocalBooksFromStore(selectedLocalBooks)
@@ -205,81 +188,74 @@ fun BookStoreScreen(
                     }
                 )
             }
+        }
+        item(key = "local-store-toolbar", span = { GridItemSpan(maxLineSpan) }) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("全部藏书", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("共 ${filteredBooks.size} 本", color = DesignTokens.SoftText)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        TextButton(onClick = { sortMenu = true }) {
-                            Text(if (sort == StoreSortOption.RECENT) "最近导入 ▾" else "按书名 ▾")
-                        }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            listOf(StoreSortOption.RECENT to "最近导入", StoreSortOption.TITLE to "按书名")
-                                .forEach { (option, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                Text(
+                    "全部藏书",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Box {
+                    TextButton(onClick = { sortMenu = true }) {
+                        Text(if (sort == StoreSortOption.RECENT) "最近导入" else "按书名")
+                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(16.dp))
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        listOf(StoreSortOption.RECENT to "最近导入", StoreSortOption.TITLE to "按书名")
+                            .forEach { (option, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    trailingIcon = {
+                                        if (sort == option) Icon(Icons.Default.Check, "已选")
+                                    },
+                                    onClick = {
                                         sort = option
                                         sortMenu = false
-                                    })
-                                }
-                        }
+                                    }
+                                )
+                            }
                     }
-                    BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+                }
+                BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+            }
+        }
+        actionState.message?.let { message ->
+            item(key = "local-store-feedback", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                    TextButton(onClick = viewModel::clearMessage) { Text("关闭") }
                 }
             }
-            when (viewMode) {
-                0 -> {
-                    // 网格视图
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(bottom = 8.dp + bottomPadding),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth().weight(1f)
-                    ) {
-                        gridItems(filteredBooks) { book ->
-                            LocalCatalogTile(
-                                book = book,
-                                selected = if (managementMode) book.id in selectedIds else null,
-                                onClick = { openOrSelect(book) },
-                                onLongClick = { beginSelection(book) }
-                            )
-                        }
-                    }
-                }
-                1 -> {
-                    // 带封面列表视图
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(bottom = 8.dp + bottomPadding),
-                        modifier = Modifier.fillMaxWidth().weight(1f)
-                    ) {
-                        items(filteredBooks) { book ->
-                            LocalCatalogTile(
-                                book = book,
-                                listMode = true,
-                                selected = if (managementMode) book.id in selectedIds else null,
-                                onClick = { openOrSelect(book) },
-                                onLongClick = { beginSelection(book) }
-                            )
-                        }
-                    }
-                }
+        }
+        if (filteredBooks.isEmpty()) {
+            item(key = "local-store-empty", span = { GridItemSpan(maxLineSpan) }) {
+                Text("没有匹配的书籍。", color = DesignTokens.SoftText)
             }
-//            SectionHeader("最近更新", "更多更新 ›")
-//            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-//                items(recentBooks) { book ->
-//                    RecentUpdateCard(book)
-//                }
-//            }
+        }
+        gridItems(filteredBooks, key = { it.id }) { book ->
+            LocalCatalogTile(
+                book = book,
+                listMode = listMode,
+                selected = if (managementMode) book.id in selectedIds else null,
+                onClick = {
+                    if (!managementMode) onBookClick(book.id)
+                    else selectedIds = if (book.id in selectedIds) selectedIds - book.id else selectedIds + book.id
+                },
+                onLongClick = {
+                    if (!managementMode) {
+                        selectedIds = setOf(book.id)
+                        managementMode = true
+                    }
+                }
+            )
         }
     }
-
 }
 
 @Composable
@@ -766,45 +742,76 @@ fun StoreCategoryScreen(
 fun LocalStoreSearchScreen(
     onBack: () -> Unit,
     onBookClick: (String) -> Unit,
+    listMode: Boolean = false,
+    sortByTitle: Boolean = false,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
     val books by viewModel.books.collectAsState()
+    val bottomPadding = LocalFloatingBarContentPadding.current.calculateBottomPadding()
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    val results = remember(books, query) {
-        if (query.isBlank()) emptyList() else StoreCatalog.filterAndSort(
-            books.filter { it.kind == StoreItemKind.LOCAL },
-            StoreCatalogFilter(query = query.trim())
-        )
-    }
-    DesignPage(title = "搜索本地书籍", compactHeader = true, navigation = {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-    }) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("输入书名或作者") },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            singleLine = true
-        )
-        LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
-        if (query.isNotBlank() && results.isEmpty()) {
-            Text("没有匹配的本地书籍", Modifier.padding(vertical = 16.dp))
+    val results = remember(books, query, sortByTitle) {
+        val keyword = query.trim()
+        val sort = if (sortByTitle) StoreSortOption.TITLE else StoreSortOption.RECENT
+        val matches = if (keyword.isEmpty()) emptyList() else books.filter {
+            it.kind == StoreItemKind.LOCAL &&
+                (it.title.contains(keyword, ignoreCase = true) || it.author.contains(keyword, ignoreCase = true))
         }
-        LazyColumn {
-            items(results, key = { it.id }) { book ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onBookClick(book.id) }.padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BookCover(book.title, imageUri = book.coverUri, width = 50.dp, height = 75.dp)
-                    Column {
-                        Text(book.title, fontWeight = FontWeight.SemiBold)
-                        Text("${book.author} · ${book.format}")
-                    }
+        StoreCatalog.sortLocalBooks(matches, sort)
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (listMode) 1 else 3),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(
+            start = DesignTokens.PagePadding,
+            top = 10.dp,
+            end = DesignTokens.PagePadding,
+            bottom = 8.dp + bottomPadding
+        ),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (listMode) 6.dp else 14.dp)
+    ) {
+        item(key = "local-search-header", span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                    Text(
+                        "搜索本地书籍",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("输入书名或作者") },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    singleLine = true,
+                    shape = CircleShape,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = ""; focus.requestFocus() }) {
+                                Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                            }
+                        }
+                    }
+                )
+                LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
             }
+        }
+        if (results.isEmpty()) {
+            item(key = "local-search-empty", span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    if (query.isBlank()) "输入关键词查看结果。" else "没有匹配的书籍。",
+                    color = DesignTokens.SoftText
+                )
+            }
+        }
+        gridItems(results, key = { it.id }) { book ->
+            LocalCatalogTile(book = book, listMode = listMode, onClick = { onBookClick(book.id) })
         }
     }
 }
@@ -1217,9 +1224,9 @@ private fun CategorySourceBadge(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun LocalCatalogTile(
     book: StoreBook,
-    selected: Boolean?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    selected: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
     listMode: Boolean = false
 ) {
     val modifier = Modifier.fillMaxWidth().combinedClickable(
@@ -1238,8 +1245,13 @@ private fun LocalCatalogTile(
                 BookCover(book.title, width = 54.dp, height = 81.dp, imageUri = book.coverUri)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                    Text(book.author, color = DesignTokens.SoftText, maxLines = 1)
-                    Text(book.format.uppercase(), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        listOf(book.author, book.format.uppercase()).filter(String::isNotBlank).joinToString(" · "),
+                        color = DesignTokens.SoftText,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (selected != null) StoreSelectionMark(selected, Modifier)
             }

@@ -1,5 +1,8 @@
 package com.aibook.android.feature.store
 
+import java.text.Collator
+import java.util.Locale
+
 object StoreCatalog {
     const val LOCAL_SOURCE_ID = "local"
 
@@ -74,6 +77,12 @@ object StoreCatalog {
             }
             .sortedWith(filter.sort.comparator)
             .toList()
+    }
+
+    fun sortLocalBooks(books: List<StoreBook>, sort: StoreSortOption): List<StoreBook> {
+        if (sort != StoreSortOption.TITLE) return books.sortedWith(sort.comparator)
+        val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
+        return books.sortedWith(compareBy(collator, StoreBook::title))
     }
 
     fun optionsFor(books: List<StoreBook>): StoreCatalogOptions {
