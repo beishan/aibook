@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -81,6 +84,8 @@ import com.aibook.android.core.reader.TextChapterParser
 import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookDetailTopBar
+import com.aibook.android.ui.design.BookDetailDock
+import com.aibook.android.ui.design.BookDetailHero
 import com.aibook.android.ui.design.DetailActionButton
 import com.aibook.android.ui.design.DetailInfoCard
 import com.aibook.android.ui.design.DetailInfoItem
@@ -101,6 +106,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookDetailScreen(
     bookId: String,
@@ -126,6 +132,12 @@ fun BookDetailScreen(
     var showMore by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showFileInfo by remember { mutableStateOf(false) }
+    var showRemoveFromStore by remember { mutableStateOf(false) }
+    val fileStats by produceState<BookFileStats?>(null, currentBook?.id, currentBook?.uri) {
+        value = currentBook?.let { repository.bookFileStats(it) }
+    }
+    val fileMissing = currentBook?.let { !File(it.uri).isFile } ?: false
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var isRelocating by remember { mutableStateOf(false) }
 
@@ -152,17 +164,13 @@ fun BookDetailScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             currentBook?.let { active ->
-                Surface {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.PagePadding, vertical = 8.dp)) {
-                        Button(
-                            onClick = onReadClick,
-                            enabled = File(active.uri).isFile,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (active.progress.percent > 0f) "继续阅读" else "开始阅读")
-                        }
-                    }
-                }
+                BookDetailDock(
+                    secondaryLabel = "文件信息",
+                    primaryLabel = if (active.progress.percent > 0f) "继续阅读" else "开始阅读",
+                    onSecondary = { showFileInfo = true },
+                    onPrimary = onReadClick,
+                    primaryEnabled = !fileMissing
+                )
             }
         }
     ) { padding ->
@@ -223,7 +231,6 @@ fun BookDetailScreen(
                 }
             }
 
-            val fileMissing = !File(currentBook.uri).isFile
             if (fileMissing) {
                 SoftCard(color = Color(0xFFFFF0EE)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -244,43 +251,27 @@ fun BookDetailScreen(
             val chapterTitles by produceState<List<String>>(emptyList(), currentBook.id, currentBook.description) {
                 value = if (currentBook.description.isNullOrBlank()) withContext(Dispatchers.IO) { loadChapterTitles(currentBook) } else emptyList()
             }
-            val fileStats by produceState<BookFileStats?>(null, currentBook.id, currentBook.uri) {
-                value = repository.bookFileStats(currentBook)
-            }
+            BookDetailHero(
+                title = currentBook.title,
+                author = currentBook.author,
+                coverUrl = currentBook.coverUri,
+                category = null
+            )
 
-            val progressPercent = (currentBook.progress.percent * 100).toInt()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space16),
-                verticalAlignment = Alignment.Top
-            ) {
-                BookCover(title = currentBook.title, width = 106.dp, height = 159.dp, imageUri = currentBook.coverUri)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                    Text(currentBook.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(currentBook.author ?: "未知作者", style = MaterialTheme.typography.titleMedium, color = DesignTokens.TextPrimary)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {
-                        items(currentBook.tags.take(3).ifEmpty { listOf(currentBook.format.displayName) }) { DetailTag(it) }
-                    }
-                    Text(
-                        listOfNotNull(
-                            "$progressPercent%",
-                            currentBook.progress.chapterTitle ?: currentBook.progress.positionLabel,
-                            readingDurationLabel(currentBook.readingDurationSeconds).takeIf { currentBook.readingDurationSeconds > 0 }
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    WarmProgress(currentBook.progress.percent, Modifier.fillMaxWidth())
+            Text("整理书籍", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { viewModel.toggleShelved(currentBook.id, !currentBook.shelved) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text(if (currentBook.shelved) "移出书架" else "加入书架") }
+                if (currentBook.visibleInStore) {
+                    OutlinedButton(
+                        onClick = { showRemoveFromStore = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("移出本地书城") }
                 }
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                DetailActionButton(
-                    icon = if (currentBook.shelved) Icons.Default.Check else Icons.AutoMirrored.Filled.MenuBook,
-                    label = if (currentBook.shelved) "移出书架" else "加入书架",
-                    selected = currentBook.shelved,
-                    onClick = { viewModel.toggleShelved(currentBook.id, !currentBook.shelved) }
-                )
-
             }
 
             val description = when {
@@ -290,15 +281,8 @@ fun BookDetailScreen(
             }
             DetailIntroduction(description)
 
-            DetailInfoCard(
-                items = listOf(
-                    DetailInfoItem("作者", currentBook.author ?: "未知作者", Icons.Default.Person),
-                    DetailInfoItem("格式", currentBook.format.displayName, Icons.Default.Description),
-                    DetailInfoItem("大小", fileSizeLabel(fileStats?.fileSizeBytes), Icons.Default.Storage),
-                    DetailInfoItem("文件路径", currentBook.uri, Icons.Default.FolderOpen),
-                    DetailInfoItem("来源", "本地文件", Icons.AutoMirrored.Filled.MenuBook)
-                )
-            )
+            Text("文件信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            DetailInfoCard(items = localFileInformation(currentBook, fileStats, fileMissing))
 
             val versions = relatedVersions(currentBook, allBooks)
             val related = relatedBooks(currentBook, allBooks, versions.map { it.id }.toSet())
@@ -307,6 +291,30 @@ fun BookDetailScreen(
 
             Spacer(Modifier.height(DesignTokens.Space24))
         }
+    }
+
+    if (currentBook != null && showFileInfo) {
+        ModalBottomSheet(onDismissRequest = { showFileInfo = false }) {
+            Column(Modifier.padding(horizontal = DesignTokens.PagePadding).padding(bottom = 24.dp)) {
+                Text("文件信息", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
+                DetailInfoCard(items = localFileInformation(currentBook, fileStats, fileMissing))
+            }
+        }
+    }
+
+    if (currentBook != null && showRemoveFromStore) {
+        AlertDialog(
+            onDismissRequest = { showRemoveFromStore = false },
+            title = { Text("移出本地书城") },
+            text = { Text("移出目录后保留原文件。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRemoveFromStore = false
+                    scope.launch { repository.removeFromStore(currentBook.id); onBack() }
+                }) { Text("确认移出") }
+            },
+            dismissButton = { TextButton(onClick = { showRemoveFromStore = false }) { Text("取消") } }
+        )
     }
 
     if (currentBook != null && showEdit) {
@@ -346,6 +354,15 @@ fun BookDetailScreen(
         )
     }
 }
+
+private fun localFileInformation(book: LocalBook, stats: BookFileStats?, missing: Boolean): List<DetailInfoItem> =
+    buildList {
+        add(DetailInfoItem("来源", "本地文件"))
+        add(DetailInfoItem("格式", book.format.displayName))
+        add(DetailInfoItem("阅读可用性", if (missing) "文件不可用" else "文件已在本机"))
+        stats?.let { add(DetailInfoItem("大小", fileSizeLabel(it.fileSizeBytes))) }
+        add(DetailInfoItem("文件路径", book.uri))
+    }
 
 internal const val DEBUG_FIRST_LOCAL_BOOK_ID = "preview-first-local"
 

@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,6 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,6 +105,8 @@ import com.aibook.android.core.network.api.PersonalLibrary
 import com.aibook.android.ui.design.BookCollectionScreen
 import com.aibook.android.ui.design.BookCollectionState
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookDetailHero
+import com.aibook.android.ui.design.BookDetailDock
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.BookSource
 import com.aibook.android.ui.design.BookSourceType
@@ -732,43 +739,31 @@ fun BackendBookDetailScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (book != null && !state.loading && state.error == null) {
-                Surface {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = DesignTokens.PagePadding, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val downloaded = downloadState == BackendBookDownloadState.DOWNLOADED
-                        TextButton(
-                            modifier = Modifier.weight(1f),
-                            enabled = downloadState.canDownload || (downloaded && !state.downloadVisibleInStore),
-                            onClick = {
-                                message = null
-                                if (downloaded) viewModel.importDownloadedBook() else viewModel.downloadToLocal()
-                            }
-                        ) {
-                            Text(when {
-                                downloaded && state.downloadVisibleInStore -> "已导入本地书城"
-                                downloaded -> "导入本地书城"
-                                !primary && downloadState.canDownload -> "下载主版本"
-                                else -> downloadState.label
-                            })
-                        }
-                        Button(
-                            modifier = Modifier.weight(1.4f),
-                            enabled = !state.selectingVersion,
-                            onClick = {
-                                if (CloudMockData.enabled) message = "演示数据不提供正文"
-                                else onRead(bookId, version?.id, state.downloadedBookId.takeIf { primary })
-                            }
-                        ) {
-                            Text(when {
-                                downloaded && primary -> "离线阅读"
-                                progress > 0 -> "继续阅读"
-                                else -> "开始阅读"
-                            })
-                        }
+                val downloaded = downloadState == BackendBookDownloadState.DOWNLOADED
+                BookDetailDock(
+                    secondaryLabel = when {
+                        downloaded && state.downloadVisibleInStore -> "已导入本地书城"
+                        downloaded -> "导入本地书城"
+                        !primary && downloadState.canDownload -> "下载主版本"
+                        downloadState.canDownload && downloadState != BackendBookDownloadState.FAILED -> "下载离线"
+                        else -> downloadState.label
+                    },
+                    primaryLabel = when {
+                        downloaded && primary -> "离线阅读"
+                        progress > 0 -> "继续阅读"
+                        else -> "开始阅读"
+                    },
+                    secondaryEnabled = downloadState.canDownload || (downloaded && !state.downloadVisibleInStore),
+                    primaryEnabled = !state.selectingVersion,
+                    onSecondary = {
+                        message = null
+                        if (downloaded) viewModel.importDownloadedBook() else viewModel.downloadToLocal()
+                    },
+                    onPrimary = {
+                        if (CloudMockData.enabled) message = "演示数据不提供正文"
+                        else onRead(bookId, version?.id, state.downloadedBookId.takeIf { primary })
                     }
-                }
+                )
             }
         }
     ) { padding ->
@@ -794,36 +789,43 @@ fun BackendBookDetailScreen(
                 ) {
                     detailHeader()
                     CloudMockNotice()
-                    SoftCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BookCover(book.title, width = 106.dp, height = 159.dp, imageUri = state.coverUrl.takeUnless { book.coverHidden == true })
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(book.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                book.author?.takeIf(String::isNotBlank)?.let { Text(it) }
-                                Text("分类  ${book.categoryPath ?: book.categoryName ?: "未分类"}")
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    book.tagNames.orEmpty().forEach { DetailTag(it) }
-                                }
-                            }
-                        }
-                    }
+                    BookDetailHero(
+                        title = book.title,
+                        author = book.author,
+                        coverUrl = state.coverUrl.takeUnless { book.coverHidden == true },
+                        category = book.categoryPath?.takeIf(String::isNotBlank) ?: book.categoryName,
+                        tags = book.tagNames.orEmpty().filter(String::isNotBlank)
+                    )
                     if (state.versions.size > 1 && version != null) {
-                        TextButton(
-                            modifier = Modifier.fillMaxWidth(),
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
                             enabled = !state.selectingVersion,
                             onClick = { versionPicker = true }
                         ) {
-                            Text("${version.displayName} · ${version.format}", Modifier.weight(1f))
+                            Text(
+                                "${version.displayName} · ${version.format.uppercase()}",
+                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Text("选择版本 ›")
                         }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { message = null; viewModel.toggleShelf() }) {
-                            Text(if (state.onShelf) "移出书架" else "加入书架")
-                        }
-                        if (!CloudMockData.enabled) {
-                            TextButton(onClick = { assignment = "书单" }) { Text("加入书单") }
-                            TextButton(onClick = { assignment = "图书馆" }) { Text("加入图书馆") }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("整理书籍", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { message = null; viewModel.toggleShelf() },
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text(if (state.onShelf) "移出书架" else "加入书架") }
+                            if (!CloudMockData.enabled) {
+                                OutlinedButton(onClick = { assignment = "书单" }, shape = RoundedCornerShape(12.dp)) {
+                                    Text("加入书单")
+                                }
+                                OutlinedButton(onClick = { assignment = "图书馆" }, shape = RoundedCornerShape(12.dp)) {
+                                    Text("加入图书馆")
+                                }
+                            }
                         }
                     }
                     (message ?: state.message)?.let { Text(it, color = DesignTokens.Accent) }
@@ -839,7 +841,12 @@ fun BackendBookDetailScreen(
                     val format = version?.format ?: book.format
                     val size = if (version == null) book.fileSize else version.fileSize
                     val chapters = if (version == null) book.chapterCount else version.chapterCount
-                    Text(listOfNotNull(format, size?.let(::backendFileSizeLabel), chapters?.let { "$it 章" }).joinToString(" · "))
+                    Text(listOfNotNull(format?.uppercase(), size?.let(::backendFileSizeLabel), chapters?.let { "$it 章" }).joinToString(" · "))
+                    Text(
+                        if (downloadState == BackendBookDownloadState.DOWNLOADED) "主版本已下载到本机" else "主版本尚未下载到本机",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     DetailIntroduction(book.description?.takeIf(String::isNotBlank) ?: "暂无简介")
                     val source = book.sourceSiteName ?: when (book.sourceType) {
                         "UPLOAD" -> "手动上传"
@@ -871,18 +878,42 @@ fun BackendBookDetailScreen(
     if (versionPicker) {
         ModalBottomSheet(onDismissRequest = { versionPicker = false }) {
             Text("选择阅读版本", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-            LazyColumn(Modifier.heightIn(max = 380.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 380.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(state.versions, key = { it.id }) { item ->
-                    TextButton(onClick = {
-                        versionPicker = false
-                        viewModel.selectVersion(item.id)
-                    }, modifier = Modifier.fillMaxWidth()) {
+                    val selected = item.id == version?.id
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                shape
+                            )
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                            .selectable(selected = selected, onClick = {
+                                versionPicker = false
+                                viewModel.selectVersion(item.id)
+                            })
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(Modifier.weight(1f)) {
-                            Text(item.displayName)
-                            Text(listOfNotNull(item.format, item.fileSize?.let(::backendFileSizeLabel),
-                                item.chapterCount?.let { "$it 章" }).joinToString(" · "))
+                            Text(item.displayName, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                listOfNotNull(item.format.uppercase(), item.fileSize?.let(::backendFileSizeLabel),
+                                    item.chapterCount?.let { "$it 章" }).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        if (item.id == version?.id) Text("✓ 已选")
+                        if (selected) {
+                            Text("✓ 已选", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
