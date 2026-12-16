@@ -1,6 +1,7 @@
 package com.aibook.android.core.network.api
 
 import com.aibook.android.core.network.api.dto.SaveProgressRequest
+import com.aibook.android.core.network.api.dto.LoginRequest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import java.util.concurrent.CountDownLatch
@@ -10,9 +11,31 @@ import kotlin.coroutines.startCoroutine
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerApiContractTest {
+    @Test
+    fun `login accepts backend token and rejects a web page at the service address`() = runSuspend<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"token":"test-token","username":"reader"}"""))
+            server.enqueue(MockResponse().setBody("<html>Wrong endpoint</html>"))
+            server.enqueue(MockResponse().setBody("""{"token":""}"""))
+            server.start()
+
+            val api = ApiServiceFactory.createAuthApi(retrofit(server, null))
+            val request = LoginRequest("reader", " example password ")
+            assertEquals("test-token", api.loginWithValidatedResponse(request).token)
+            val recorded = server.takeRequest()
+            assertEquals("/api/auth/login", recorded.path)
+            assertNull(recorded.headers["Authorization"])
+            assertContains(recorded.body.readUtf8(), """"password":" example password """")
+            assertFailsWith<InvalidLoginResponseException> { api.loginWithValidatedResponse(request) }
+            assertFailsWith<InvalidLoginResponseException> { api.loginWithValidatedResponse(request) }
+        }
+    }
+
     @Test
     fun `selected version is restored and progress requests identify that version`() = runSuspend {
         val server = MockWebServer()

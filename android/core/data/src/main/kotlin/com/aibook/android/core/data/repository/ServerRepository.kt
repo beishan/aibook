@@ -3,6 +3,7 @@ package com.aibook.android.core.data.repository
 import com.aibook.android.core.data.prefs.ServerConfigStore
 import com.aibook.android.core.network.api.ApiServiceFactory
 import com.aibook.android.core.network.api.AuthApi
+import com.aibook.android.core.network.api.loginWithValidatedResponse
 import com.aibook.android.core.network.api.AuthTokenProvider
 import com.aibook.android.core.network.api.BookApi
 import com.aibook.android.core.network.api.ReadingProgressApi
@@ -72,6 +73,7 @@ class ServerRepository(
     private var failedRefreshAtMillis: Long = 0L
 
     private val authRefreshLock = Any()
+    private val loginClient by lazy { ApiServiceFactory.createOkHttpClient(AuthTokenProvider { null }) }
 
     @Volatile
     private var retrofit: Retrofit? = null
@@ -130,14 +132,22 @@ class ServerRepository(
         normalizedUrl
     }
 
-    suspend fun login(username: String, password: String): Result<AuthResponse> {
-        return runCatching {
-            val api = getAuthApi()
-            val response = api.login(LoginRequest(username, password))
-            saveAuthResponse(response, username, password)
+    suspend fun login(username: String, password: String, serverUrl: String? = null): Result<AuthResponse> =
+        runCatching {
+            val savedUrl = this.serverUrl.first()
+            val targetUrl = normalizeServerUrl(serverUrl ?: savedUrl)
+            val address = targetUrl.toHttpUrlOrNull()
+            require(address != null && address.username.isEmpty() && address.password.isEmpty() &&
+                address.query == null && address.fragment == null) { "请输入有效的云端服务地址" }
+
+            // Authenticate against the address on the form before replacing the saved connection.
+            val api = ApiServiceFactory.createAuthApi(ApiServiceFactory.createRetrofit(targetUrl, loginClient))
+            val account = username.trim()
+            val response = api.loginWithValidatedResponse(LoginRequest(account, password))
+            if (targetUrl != savedUrl) setServerUrl(targetUrl).getOrThrow()
+            saveAuthResponse(response, account, password)
             response
         }
-    }
 
     suspend fun register(
         username: String,

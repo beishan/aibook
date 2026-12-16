@@ -15,6 +15,13 @@ import com.aibook.android.core.model.ReaderTheme
 import com.aibook.android.core.model.PageTurnMode
 import com.aibook.android.di.ServiceLocator
 import com.aibook.android.background.BackgroundWorkScheduler
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.CancellationException
+import com.aibook.android.core.network.api.InvalidLoginResponseException
+import retrofit2.HttpException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +44,7 @@ data class SettingsUiState(
     val loginFormUsername: String = "",
     val loginFormPassword: String = "",
     val isLoggingIn: Boolean = false,
+    val isSavingServerUrl: Boolean = false,
     val loginMessage: String? = null,
     val serverUrlMessage: String? = null,
     val serverUrlInput: String = "",
@@ -139,24 +147,31 @@ class SettingsViewModel(
     }
 
     fun saveServerUrl() {
-        val url = _state.value.serverUrlInput.trim()
+        val form = _state.value
+        if (form.isLoggingIn || form.isSavingServerUrl) return
+        val url = form.serverUrlInput.trim()
         if (url.isBlank()) {
             _state.update { it.copy(serverUrlMessage = "请输入云端服务地址") }
             return
         }
+        _state.update { it.copy(isSavingServerUrl = true) }
         viewModelScope.launch {
-            serverRepository.setServerUrl(url)
-                .onSuccess { normalized ->
-                    _state.update {
-                        it.copy(
-                            serverUrlInput = normalized,
-                            serverUrlMessage = "云端地址已保存；如地址发生变化，请重新登录"
-                        )
+            try {
+                serverRepository.setServerUrl(url)
+                    .onSuccess { normalized ->
+                        _state.update {
+                            it.copy(
+                                serverUrlInput = normalized,
+                                serverUrlMessage = "云端地址已保存；如地址发生变化，请重新登录"
+                            )
+                        }
                     }
-                }
-                .onFailure { error ->
-                    _state.update { it.copy(serverUrlMessage = error.message ?: "云端地址无效") }
-                }
+                    .onFailure { error ->
+                        _state.update { it.copy(serverUrlMessage = error.message ?: "云端地址无效") }
+                    }
+            } finally {
+                _state.update { it.copy(isSavingServerUrl = false) }
+            }
         }
     }
 
@@ -169,31 +184,32 @@ class SettingsViewModel(
     }
 
     fun login() {
-        if (_state.value.serverUrl.isBlank()) {
-            _state.update { it.copy(loginMessage = "请先保存云端服务地址") }
+        val form = _state.value
+        if (form.isLoggingIn || form.isSavingServerUrl) return
+        val url = form.serverUrlInput.trim()
+        if (url.isBlank()) {
+            _state.update { it.copy(loginMessage = "请输入云端服务地址") }
             return
         }
-        if (_state.value.loginFormUsername.isBlank() || _state.value.loginFormPassword.isBlank()) {
+        if (form.loginFormUsername.isBlank() || form.loginFormPassword.isBlank()) {
             _state.update { it.copy(loginMessage = "请输入用户名和密码") }
             return
         }
+        _state.update { it.copy(isLoggingIn = true, loginMessage = null, serverUrlMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isLoggingIn = true, loginMessage = null) }
-            val result = serverRepository.login(
-                _state.value.loginFormUsername,
-                _state.value.loginFormPassword
-            )
-            _state.update { it.copy(isLoggingIn = false) }
-            result.onSuccess { response ->
-                BackgroundWorkScheduler.syncProgressNow(app, _state.value.wifiOnlySync)
-                _state.update {
-                    it.copy(
-                        loginMessage = "登录成功：${response.username}",
-                        loginFormPassword = ""
-                    )
-                }
-            }.onFailure { e ->
-                _state.update { it.copy(loginMessage = "登录失败：${e.message}") }
+            try {
+                serverRepository.login(form.loginFormUsername, form.loginFormPassword, serverUrl = url)
+                    .onSuccess {
+                        _state.update { current ->
+                            current.copy(loginMessage = null, loginFormPassword = "")
+                        }
+                        BackgroundWorkScheduler.syncProgressNow(app, _state.value.wifiOnlySync)
+                    }.onFailure { error ->
+                        if (error is CancellationException) throw error
+                        _state.update { it.copy(loginMessage = cloudLoginError(error)) }
+                    }
+            } finally {
+                _state.update { it.copy(isLoggingIn = false) }
             }
         }
     }
@@ -259,4 +275,23 @@ class SettingsViewModel(
             }
         }
     }
+}
+
+
+internal fun cloudLoginError(error: Throwable): String = when (error) {
+    is HttpException -> when (error.code()) {
+        400 -> "登录请求格式不符合服务端要求，请检查用户名和服务版本"
+        401 -> "用户名或密码错误"
+        403 -> "服务端拒绝登录，请检查访问权限或反向代理配置"
+        404, 405 -> "此地址找不到登录接口，请检查云端地址和端口"
+        429 -> "登录尝试过多，请稍后重试"
+        in 500..599 -> "云端服务当前异常（HTTP ${error.code()}）"
+        else -> "云端登录请求失败（HTTP ${error.code()}）"
+    }
+    is UnknownHostException -> "无法解析云端地址，请检查地址和当前网络"
+    is ConnectException, is SocketTimeoutException -> "无法连接云端服务，请检查手机网络、服务地址和端口"
+    is SSLException -> "无法验证云端 HTTPS 连接，请检查证书和服务地址"
+    is InvalidLoginResponseException -> "云端返回了无法识别的登录响应，请检查服务地址和端口"
+    is IllegalArgumentException -> error.message ?: "请检查云端服务地址"
+    else -> "登录失败，请检查云端连接后重试"
 }

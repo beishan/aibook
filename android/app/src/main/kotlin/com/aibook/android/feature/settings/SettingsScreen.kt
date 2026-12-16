@@ -946,6 +946,7 @@ fun SyncConnectionSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     value = state.serverUrlInput,
                     onValueChange = viewModel::updateServerUrlInput,
+                    enabled = !state.isLoggingIn && !state.isSavingServerUrl,
                     label = { Text("云端服务地址") },
                     placeholder = { Text("http://192.168.1.10:8080") },
                     singleLine = true,
@@ -953,6 +954,7 @@ fun SyncConnectionSettingsScreen(
                 )
                 Button(
                     onClick = viewModel::saveServerUrl,
+                    enabled = !state.isLoggingIn && !state.isSavingServerUrl,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = DesignTokens.Accent),
                     shape = RoundedCornerShape(16.dp)
@@ -1008,12 +1010,12 @@ fun SyncConnectionSettingsScreen(
                         shape = RoundedCornerShape(16.dp)
                     )
                     state.loginMessage?.let {
-                        Text(it, color = DesignTokens.SoftText)
+                        Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     Button(
                         onClick = viewModel::login,
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !state.isLoggingIn,
+                        enabled = !state.isLoggingIn && !state.isSavingServerUrl,
                         colors = ButtonDefaults.buttonColors(containerColor = DesignTokens.Accent),
                         shape = RoundedCornerShape(16.dp)
                     ) {
