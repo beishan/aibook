@@ -1,38 +1,21 @@
 package com.aibook.android
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -80,7 +63,8 @@ import com.aibook.android.feature.server.BackendBooklistsScreen
 import com.aibook.android.feature.downloads.DownloadManagerScreen
 import com.aibook.android.feature.downloads.DownloadDetailScreen
 import com.aibook.android.navigation.Screen
-import com.aibook.android.ui.design.DesignTokens
+import com.aibook.android.ui.design.FloatingBottomNavigation
+import com.aibook.android.ui.design.FloatingNavigationItem
 
 private data class BottomTab(
     val screen: Screen,
@@ -95,6 +79,8 @@ private val bottomTabs = listOf(
     BottomTab(Screen.Opds, "发现", Icons.Outlined.Explore),
     BottomTab(Screen.Settings, "设置", Icons.Outlined.Settings)
 )
+
+private val bottomNavigationItems = bottomTabs.map { FloatingNavigationItem(it.label, it.icon) }
 
 @Composable
 fun AiBookApp(initialDebugRoute: String? = null) {
@@ -172,64 +158,23 @@ fun AiBookApp(initialDebugRoute: String? = null) {
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(
-                    modifier = Modifier
-                        .height(DesignTokens.BottomNavigationHeight)
-                        .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(0.dp)),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    tonalElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        bottomTabs.forEach { tab ->
-                            val selected = selectedBottomRoute == tab.screen.route
-                            val color = if (selected) DesignTokens.Accent else MaterialTheme.colorScheme.onSurfaceVariant
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(DesignTokens.BottomNavigationHeight)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        if (currentRoute != tab.screen.route) {
-                                            navController.navigate(tab.screen.route) {
-                                                popUpTo(navController.graph.startDestinationId) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                // The start destination may have saved another tab's stack.
-                                                restoreState = tab.screen != Screen.Shelf
-                                            }
-                                        }
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                val pill = when {
-                                    !selected -> androidx.compose.ui.graphics.Color.Transparent
-                                    tab.screen == Screen.ServerLibrary && MaterialTheme.colorScheme.surface.luminance() > 0.5f ->
-                                        androidx.compose.ui.graphics.Color(0xFFDDE3CC)
-                                    else -> MaterialTheme.colorScheme.primaryContainer
+                FloatingBottomNavigation(
+                    items = bottomNavigationItems,
+                    selectedIndex = bottomTabs.indexOfFirst { it.screen.route == selectedBottomRoute },
+                    onSelected = { index ->
+                        val tab = bottomTabs[index]
+                        if (currentRoute != tab.screen.route) {
+                            navController.navigate(tab.screen.route) {
+                                popUpTo(navController.graph.startDestinationId) {
+                                    saveState = true
                                 }
-                                Column(
-                                    modifier = Modifier
-                                        .background(pill, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(tab.icon, contentDescription = null, tint = color)
-                                    Text(tab.label, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                }
+                                launchSingleTop = true
+                                // The start destination may have saved another tab's stack.
+                                restoreState = tab.screen != Screen.Shelf
                             }
                         }
                     }
-                }
+                )
             }
         }
     ) { paddingValues ->
