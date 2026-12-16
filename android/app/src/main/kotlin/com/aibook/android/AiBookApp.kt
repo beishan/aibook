@@ -4,6 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Cloud
@@ -65,6 +75,7 @@ import com.aibook.android.feature.downloads.DownloadDetailScreen
 import com.aibook.android.navigation.Screen
 import com.aibook.android.ui.design.FloatingBottomNavigation
 import com.aibook.android.ui.design.FloatingNavigationItem
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 
 private data class BottomTab(
     val screen: Screen,
@@ -154,12 +165,16 @@ fun AiBookApp(initialDebugRoute: String? = null) {
         Screen.ShelfList.route
     )
     val showBottomBar = currentRoute in bottomBarRoutes
+    val pageLayer = rememberGraphicsLayer()
+    val pagePosition = remember { mutableStateOf(Offset.Zero) }
 
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
                 FloatingBottomNavigation(
                     items = bottomNavigationItems,
+                    pageLayer = pageLayer,
+                    pagePosition = pagePosition,
                     selectedIndex = bottomTabs.indexOfFirst { it.screen.route == selectedBottomRoute },
                     onSelected = { index ->
                         val tab = bottomTabs[index]
@@ -180,10 +195,18 @@ fun AiBookApp(initialDebugRoute: String? = null) {
     ) { paddingValues ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Shelf.route
+            startDestination = Screen.Shelf.route,
+            modifier = if (showBottomBar) {
+                Modifier.fillMaxSize()
+                    .onGloballyPositioned { pagePosition.value = it.positionInRoot() }
+                    .drawWithContent {
+                        pageLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(pageLayer)
+                    }
+            } else Modifier.fillMaxSize()
         ) {
             composable(Screen.Shelf.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     ShelfScreen(
                         onBookClick = { bookId ->
                             navController.navigate(Screen.BookDetail.createRoute(bookId))
@@ -204,7 +227,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ShelfList.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     ShelfScreen(
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) },
                         onReadClick = { navController.navigate(Screen.Reader.createRoute(it)) },
@@ -275,7 +298,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.Opds.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     OpdsScreen(
                         onAddSourceClick = { navController.navigate(Screen.OpdsAddSource.route) },
                         onScanDirectoriesClick = { navController.navigate(Screen.ScanDirectories.route) },
@@ -292,7 +315,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.Store.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     BookStoreScreen(
                         onSearchClick = { navController.navigate(Screen.LocalStoreSearch.route) },
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
@@ -363,7 +386,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ServerLibrary.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     CloudStoreScreen(
                         onAudiobooks = { navController.navigate("audiobooks") },
                         onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
@@ -523,7 +546,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.Settings.route) {
-                PaddedScreen(paddingValues) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     SettingsScreen(
                         onThemeClick = { navController.navigate(Screen.ThemeSettings.route) },
                         onReadingSettingsClick = { navController.navigate(Screen.ReadingSettings.route) },
@@ -758,9 +781,16 @@ fun AiBookApp(initialDebugRoute: String? = null) {
 @Composable
 private fun PaddedScreen(
     paddingValues: PaddingValues,
+    scrollUnderBottomBar: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    Box(modifier = Modifier.padding(paddingValues)) {
-        content()
+    if (scrollUnderBottomBar) {
+        // Read Scaffold's measured inset during layout so the viewport can extend below the glass.
+        val topPadding = Modifier.padding(top = paddingValues.calculateTopPadding())
+        CompositionLocalProvider(LocalFloatingBarContentPadding provides paddingValues) {
+            Box(topPadding) { content() }
+        }
+    } else {
+        Box(Modifier.padding(paddingValues)) { content() }
     }
 }

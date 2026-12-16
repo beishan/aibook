@@ -1,5 +1,6 @@
 package com.aibook.android.feature.settings
 
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -140,7 +141,8 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+                .padding(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space24)
         ) {
             SectionLabel("阅读与外观")

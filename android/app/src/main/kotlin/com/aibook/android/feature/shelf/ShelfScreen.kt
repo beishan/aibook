@@ -1,5 +1,6 @@
 package com.aibook.android.feature.shelf
 
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import android.content.Context
 import android.content.ContentResolver
 import android.net.Uri
@@ -274,7 +275,10 @@ fun ShelfScreen(
             }
         }
     ) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)) {
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
+        ) {
             if (showSearch) {
                 item {
                     OutlinedTextField(

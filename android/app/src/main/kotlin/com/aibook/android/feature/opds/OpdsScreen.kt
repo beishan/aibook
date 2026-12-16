@@ -1,5 +1,6 @@
 package com.aibook.android.feature.opds
 
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -393,7 +394,10 @@ private fun DiscoveryHome(
     onShowError: (OpdsConnection) -> Unit,
     onDeleteConnection: (String) -> Unit
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)) {
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
+    ) {
         if (showLocalActions) {
             item { SectionHeader("本地书籍", "EPUB · TXT · MOBI · PDF · AZW3") }
             item {
@@ -1262,7 +1266,10 @@ private fun CatalogBrowser(
         presentOpdsEntries(bookEntries, null, OpdsCatalogSort.MODIFIED).take(4)
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
         if (searchVisible) item {
             OutlinedTextField(
                 value = searchQuery,

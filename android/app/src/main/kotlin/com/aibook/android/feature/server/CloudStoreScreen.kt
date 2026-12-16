@@ -1,5 +1,7 @@
 package com.aibook.android.feature.server
 
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
+import androidx.compose.foundation.layout.PaddingValues
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -226,6 +228,7 @@ fun CloudStoreScreen(
         }
         LazyColumn(
             state = if (searching) searchScroll else browseScroll,
+            contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

@@ -1,5 +1,6 @@
 package com.aibook.android.feature.store
 
+import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -120,6 +121,7 @@ fun BookStoreScreen(
     onBookClick: (String) -> Unit,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
+    val bottomPadding = LocalFloatingBarContentPadding.current.calculateBottomPadding()
     val uiState by viewModel.uiState.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
     var viewMode by rememberSaveable { mutableIntStateOf(0) }
@@ -235,7 +237,7 @@ fun BookStoreScreen(
                     // 网格视图
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        contentPadding = PaddingValues(bottom = 8.dp + bottomPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth().weight(1f)
@@ -254,7 +256,7 @@ fun BookStoreScreen(
                     // 带封面列表视图
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(bottom = 8.dp),
+                        contentPadding = PaddingValues(bottom = 8.dp + bottomPadding),
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(filteredBooks) { book ->

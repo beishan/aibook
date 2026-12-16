@@ -1,5 +1,9 @@
 package com.aibook.android.ui.design
 
+import android.os.Build
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -35,6 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,22 +50,37 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+internal val LocalFloatingBarContentPadding = staticCompositionLocalOf { PaddingValues() }
 
 internal data class FloatingNavigationItem(val label: String, val icon: ImageVector)
 
@@ -66,6 +88,8 @@ internal data class FloatingNavigationItem(val label: String, val icon: ImageVec
 internal fun FloatingBottomNavigation(
     items: List<FloatingNavigationItem>,
     selectedIndex: Int,
+    pageLayer: GraphicsLayer,
+    pagePosition: State<Offset>,
     onSelected: (Int) -> Unit
 ) {
     if (items.isEmpty()) return
@@ -77,20 +101,22 @@ internal fun FloatingBottomNavigation(
     )
     val glass = Brush.verticalGradient(
         listOf(
-            lerp(colors.surface, Color.White, if (light) 0.62f else 0.13f).copy(alpha = 0.91f),
-            colors.surface.copy(alpha = 0.79f),
-            colors.surfaceVariant.copy(alpha = 0.91f)
+            lerp(colors.surface, Color.White, if (light) 0.62f else 0.13f).copy(alpha = if (light) 0.60f else 0.72f),
+            colors.surface.copy(alpha = if (light) 0.41f else 0.64f),
+            colors.surfaceVariant.copy(alpha = if (light) 0.60f else 0.72f)
         )
     )
     val lens = Brush.verticalGradient(
         listOf(
-            lerp(colors.primaryContainer, Color.White, if (light) 0.55f else 0.14f),
-            colors.primaryContainer.copy(alpha = 0.84f),
-            colors.primaryContainer
+            lerp(colors.primaryContainer, Color.White, if (light) 0.55f else 0.14f).copy(alpha = 0.76f),
+            colors.primaryContainer.copy(alpha = 0.45f),
+            colors.primaryContainer.copy(alpha = 0.70f)
         )
     )
     val select by rememberUpdatedState(onSelected)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val backdrop = rememberGraphicsLayer()
+    var barPosition by remember { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = Modifier.fillMaxWidth()
@@ -103,7 +129,29 @@ internal fun FloatingBottomNavigation(
                 .shadow(7.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.20f),
                     spotColor = Color.Black.copy(alpha = 0.24f))
                 .clip(CircleShape)
-                .background(glass)
+                .onGloballyPositioned { barPosition = it.positionInRoot() }
+                .drawWithCache {
+                    val radius = 3.dp.toPx()
+                    val modern = Build.VERSION.SDK_INT >= 33
+                    backdrop.renderEffect = when {
+                        modern -> glassRefraction(size.width, size.height, radius)
+                        Build.VERSION.SDK_INT >= 31 -> BlurEffect(radius, radius, TileMode.Clamp)
+                        else -> null
+                    }
+                    val layerSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    onDrawWithContent {
+                        val sampleOffset = pagePosition.value - barPosition
+                        backdrop.record(this, layoutDirection, layerSize) {
+                            val magnification = if (modern) 1f else 1.045f
+                            scale(magnification, magnification) {
+                                translate(sampleOffset.x, sampleOffset.y) { drawLayer(pageLayer) }
+                            }
+                        }
+                        drawLayer(backdrop)
+                        drawRect(glass)
+                        drawContent()
+                    }
+                }
                 .border(1.dp, rim, CircleShape)
                 .padding(4.dp)
                 .height(54.dp)
@@ -148,7 +196,19 @@ internal fun FloatingBottomNavigation(
                             .width(slot)
                             .fillMaxHeight()
                             .padding(horizontal = 1.dp)
-                            .background(lens, CircleShape)
+                            .clip(CircleShape)
+                            .background(lens)
+                            .drawWithCache {
+                                val reflection = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (dragPosition != null) 0.90f else 0.62f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.39f, 0f),
+                                    radius = size.width * 0.68f
+                                )
+                                onDrawBehind { drawRect(reflection) }
+                            }
                             .border(1.dp, highlight, CircleShape)
                     )
                 }
@@ -192,4 +252,28 @@ internal fun FloatingBottomNavigation(
             }
         }
     }
+}
+
+@androidx.annotation.RequiresApi(33)
+private fun glassRefraction(width: Float, height: Float, blurRadius: Float): androidx.compose.ui.graphics.RenderEffect {
+    val shader = RuntimeShader(
+        """
+        uniform shader backdrop;
+        uniform float2 bounds;
+
+        half4 main(float2 position) {
+            float radius = bounds.y * 0.5;
+            float2 centerLine = float2(clamp(position.x, radius, bounds.x - radius), radius);
+            float2 outward = position - centerLine;
+            float distanceToCenter = length(outward);
+            float edge = smoothstep(radius * 0.52, radius, distanceToCenter);
+            return backdrop.eval(position - outward * (0.045 + 0.17 * edge));
+        }
+        """.trimIndent()
+    )
+    shader.setFloatUniform("bounds", width, height)
+    return RenderEffect.createChainEffect(
+        RenderEffect.createRuntimeShaderEffect(shader, "backdrop"),
+        RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+    ).asComposeRenderEffect()
 }
