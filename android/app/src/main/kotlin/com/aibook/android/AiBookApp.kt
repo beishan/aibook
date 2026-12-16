@@ -184,8 +184,8 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                                     saveState = true
                                 }
                                 launchSingleTop = true
-                                // The start destination may have saved another tab's stack.
-                                restoreState = tab.screen != Screen.Shelf
+                                // Discovery is also an entry point for transient import and scan routes.
+                                restoreState = tab.screen != Screen.Shelf && tab.screen != Screen.Opds
                             }
                         }
                     }
@@ -592,17 +592,28 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 PaddedScreen(paddingValues) {
                     LocalScanScreen(
                         onBack = { navController.popBackStack() },
-                        onComplete = { navController.navigate(Screen.ScanResult.route) },
+                        onComplete = {
+                            navController.navigate(Screen.ScanResult.route) {
+                                popUpTo(Screen.LocalScan.route) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
                         viewModel = scanViewModel
                     )
                 }
             }
             composable(Screen.ScanResult.route) {
+                val openLocalStore = {
+                    navController.navigate(Screen.Store.route) {
+                        popUpTo(Screen.ScanDirectories.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
                 PaddedScreen(paddingValues) {
                     ScanResultScreen(
                         onBack = { navController.popBackStack() },
-                        onViewBooks = { navController.navigate(Screen.Store.route) },
-                        onDone = { navController.navigate(Screen.Store.route) },
+                        onViewBooks = openLocalStore,
+                        onDone = openLocalStore,
                         viewModel = scanViewModel
                     )
                 }
