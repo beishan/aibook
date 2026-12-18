@@ -42,10 +42,10 @@ private fun coldWhiteColors() = lightColorScheme(
     primary = DesignTokens.Accent,
     onPrimary = Color.White,
     primaryContainer = DesignTokens.AccentContainer,
-    onPrimaryContainer = Color(0xFF142E53),
-    secondary = Color(0xFF4E6078),
-    secondaryContainer = Color(0xFFDCE7F6),
-    onSecondaryContainer = Color(0xFF14263D),
+    onPrimaryContainer = Color(0xFF22598E),
+    secondary = DesignTokens.SoftText,
+    secondaryContainer = Color(0xFFE8EAED),
+    onSecondaryContainer = DesignTokens.TextPrimary,
     tertiary = Color(0xFF287477),
     tertiaryContainer = Color(0xFFD1EEF0),
     onTertiaryContainer = Color(0xFF103638),
@@ -57,11 +57,11 @@ private fun coldWhiteColors() = lightColorScheme(
     onSurfaceVariant = DesignTokens.SoftText,
     surfaceTint = DesignTokens.Accent,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF4F7FC),
-    surfaceContainer = Color(0xFFEEF3FA),
-    surfaceContainerHigh = Color(0xFFE7EEF8),
-    surfaceContainerHighest = Color(0xFFDFE8F4),
-    outline = Color(0xFF69798E),
+    surfaceContainerLow = Color(0xFFF7F7F8),
+    surfaceContainer = Color(0xFFF1F2F4),
+    surfaceContainerHigh = Color(0xFFEAEBEE),
+    surfaceContainerHighest = Color(0xFFE3E5E9),
+    outline = Color(0xFF6F737B),
     outlineVariant = DesignTokens.Hairline
 )
 
@@ -98,6 +98,15 @@ private val AppTypography = Typography(
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 )
 
+private val ColdWhiteTypography = AppTypography.copy(
+    displayLarge = AppTypography.displayLarge.copy(fontFamily = FontFamily.SansSerif),
+    displayMedium = AppTypography.displayMedium.copy(fontFamily = FontFamily.SansSerif),
+    displaySmall = AppTypography.displaySmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
+    headlineLarge = AppTypography.headlineLarge.copy(fontFamily = FontFamily.SansSerif),
+    headlineMedium = AppTypography.headlineMedium.copy(fontFamily = FontFamily.SansSerif),
+    headlineSmall = AppTypography.headlineSmall.copy(fontFamily = FontFamily.SansSerif)
+)
+
 @Composable
 fun AiBookTheme(
     appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -118,7 +127,7 @@ fun AiBookTheme(
                 darkTheme -> darkColors(accentColor)
                 else -> lightColors(accentColor)
             },
-            typography = AppTypography,
+            typography = if (coldWhite) ColdWhiteTypography else AppTypography,
             content = content
         )
     }

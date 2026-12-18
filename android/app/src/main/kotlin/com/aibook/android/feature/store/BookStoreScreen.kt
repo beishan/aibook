@@ -164,7 +164,7 @@ fun BookStoreScreen(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = if (LocalColdWhiteTheme.current) DesignTokens.TextPrimary else MaterialTheme.colorScheme.primary
                 )
                 if (managementMode) {
                     TextButton(onClick = {
@@ -465,7 +465,7 @@ private fun StoreSourceSegment(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(themeColor(0xFFF8F4F0, 0xFFEEF3FA), RoundedCornerShape(16.dp))
+            .background(themeColor(0xFFF8F4F0, 0xFFEAEBEE), RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -585,7 +585,7 @@ private fun StoreHeroCard(
                 Text(
                     "今日推荐",
                     modifier = Modifier
-                        .background(themeColor(0xFFFFE8D0, 0xFFD9E7FC), RoundedCornerShape(10.dp))
+                        .background(themeColor(0xFFFFE8D0, 0xFFE3EAF3), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     color = DesignTokens.Accent,
                     fontWeight = FontWeight.Bold
@@ -790,7 +790,7 @@ fun LocalStoreSearchScreen(
                     Text(
                         "搜索本地书籍",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (LocalColdWhiteTheme.current) DesignTokens.TextPrimary else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                 }

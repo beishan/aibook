@@ -201,7 +201,7 @@ internal fun BookCardTitle(
     Text(
         text = title.replace('\n', ' ').replace('\r', ' '),
         modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
-        fontWeight = fontWeight,
+        fontWeight = if (LocalColdWhiteTheme.current) FontWeight.Normal else fontWeight,
         style = style,
         maxLines = 1,
         softWrap = false

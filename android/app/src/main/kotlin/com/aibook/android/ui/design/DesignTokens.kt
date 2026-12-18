@@ -16,23 +16,23 @@ internal fun themeColor(warm: Long, cold: Long): Color =
 
 object DesignTokens {
     val AppBackground: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFFFFF9F2, 0xFFF5F8FC)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFFFFF9F2, 0xFFF1F2F4)
     val CardBackground: Color
         @Composable @ReadOnlyComposable get() = themeColor(0xFFFFFDF9, 0xFFFFFFFF)
     val WarmCard: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFFF7EFE6, 0xFFEBF1F9)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFFF7EFE6, 0xFFEAEBEE)
     val Accent: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFF9B5E24, 0xFF265DA8)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFF9B5E24, 0xFF286AAC)
     val AccentDark: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFF784415, 0xFF1A437F)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFF784415, 0xFF21578E)
     val AccentContainer: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFFEED9C1, 0xFFD9E7FC)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFFEED9C1, 0xFFE3EAF3)
     val TextPrimary: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFF2B2118, 0xFF172538)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFF2B2118, 0xFF25272C)
     val SoftText: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFF8A7A6A, 0xFF52647B)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFF8A7A6A, 0xFF62656D)
     val Hairline: Color
-        @Composable @ReadOnlyComposable get() = themeColor(0xFFEEE3D7, 0xFFD8E2EF)
+        @Composable @ReadOnlyComposable get() = themeColor(0xFFEEE3D7, 0xFFDADCE1)
     val Success = Color(0xFF4E8A52)
     val Warning = Color(0xFFC7872D)
     val Danger = Color(0xFFC94A45)

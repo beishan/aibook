@@ -953,7 +953,7 @@ private fun FolderTargetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(themeColor(0xFFF8F4F0, 0xFFEEF3FA), RoundedCornerShape(14.dp))
+            .background(themeColor(0xFFF8F4F0, 0xFFEAEBEE), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

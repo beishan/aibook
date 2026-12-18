@@ -123,6 +123,7 @@ internal fun FloatingGlassNavigation(
     compact: Boolean = false
 ) {
     if (items.isEmpty()) return
+    val coldWhite = LocalColdWhiteTheme.current
     val colors = MaterialTheme.colorScheme
     val light = colors.surface.luminance() > 0.5f
     val itemHeight = if (compact) compactNavigationItemHeight else 49.dp
@@ -219,7 +220,12 @@ internal fun FloatingGlassNavigation(
                         val selected = selectedIndex == index
                         val tinted = (dragPosition?.roundToInt() ?: selectedIndex) == index
                         val tint by animateColorAsState(
-                            if (tinted) colors.onPrimaryContainer else colors.onSurface,
+                            when {
+                                coldWhite && tinted -> colors.primary
+                                coldWhite -> colors.onSurfaceVariant
+                                tinted -> colors.onPrimaryContainer
+                                else -> colors.onSurface
+                            },
                             label = "floatingNavigationIcon"
                         )
                         Column(
