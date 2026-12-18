@@ -55,7 +55,8 @@ data class LocalBook(
     val readingDurationSeconds: Long = 0,
     val progress: ReadingProgress = ReadingProgress(),
     val source: String = "LOCAL",
-    val remoteBookId: Long? = null
+    val remoteBookId: Long? = null,
+    val category: String? = null
 )
 
 data class ShelfFolder(

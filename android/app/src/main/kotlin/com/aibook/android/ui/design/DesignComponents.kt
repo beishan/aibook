@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -186,6 +187,57 @@ fun BookCover(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+internal fun BoxScope.BookCoverLabels(
+    author: String?,
+    format: String?,
+    category: String? = null,
+    leadingBadge: (@Composable () -> Unit)? = null,
+    trailingBadge: (@Composable () -> Unit)? = null
+) {
+    val authorLabel = author?.trim()?.takeIf(String::isNotEmpty)
+    val formatLabel = format?.trim()?.takeIf(String::isNotEmpty)
+    val categoryLabel = category?.trim()?.takeIf { it.isNotEmpty() && !it.equals(formatLabel, ignoreCase = true) }
+
+    if (authorLabel != null || leadingBadge != null || trailingBadge != null) {
+        Row(
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            leadingBadge?.invoke()
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                authorLabel?.let { BookCoverLabel(it) }
+            }
+            trailingBadge?.invoke()
+        }
+    }
+    if (formatLabel != null || categoryLabel != null) {
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            formatLabel?.let { BookCoverLabel(it) }
+            categoryLabel?.let { BookCoverLabel(it) }
+        }
+    }
+}
+
+@Composable
+private fun BookCoverLabel(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+        color = Color.White,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable

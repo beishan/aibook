@@ -485,7 +485,9 @@ private fun BookDTO.asCollectionBook(cover: String?, onShelf: Boolean) = Collect
     coverUri = cover,
     source = BookSource(BookSourceType.BACKEND, id?.toString(), "云端"),
     inShelf = onShelf,
-    favorite = isFavorite == true
+    favorite = isFavorite == true,
+    format = format,
+    category = categoryName?.takeIf(String::isNotBlank) ?: categoryPath
 )
 
 data class BackendBookDetailState(

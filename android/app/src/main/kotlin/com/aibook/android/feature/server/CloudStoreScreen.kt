@@ -80,6 +80,7 @@ import com.aibook.android.core.network.api.PersonalLibraryHome
 import com.aibook.android.core.network.api.dto.BookDTO
 import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.FloatingGlassIconButton
@@ -550,7 +551,14 @@ private fun LazyListScope.bookRows(
                         BoxWithConstraints(Modifier.weight(1f).clickable(onClick = click)) {
                             val coverHeight = maxWidth * 1.5f
                             Column {
-                                BookCover(book.title, imageUri = image, width = null, height = coverHeight)
+                                Box {
+                                    BookCover(book.title, imageUri = image, width = null, height = coverHeight)
+                                    BookCoverLabels(
+                                        author = book.author,
+                                        format = book.format,
+                                        category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath
+                                    )
+                                }
                                 Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }

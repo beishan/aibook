@@ -58,7 +58,9 @@ data class CollectionBook(
     val progress: Float? = null,
     val source: BookSource,
     val inShelf: Boolean = false,
-    val favorite: Boolean = false
+    val favorite: Boolean = false,
+    val format: String? = null,
+    val category: String? = null
 )
 
 sealed interface BookCollectionState {
@@ -170,10 +172,14 @@ fun BookGrid(
             ) {
                 Box {
                     BookCover(book.title, width = null, height = 148.dp, imageUri = book.coverUri)
-                    CoverSourceBadge(book.source.sourceName, Modifier.align(Alignment.TopEnd).padding(DesignTokens.Space8))
+                    BookCoverLabels(
+                        author = book.author,
+                        format = book.format,
+                        category = book.category,
+                        leadingBadge = { CoverSourceBadge(book.source.sourceName) }
+                    )
                 }
                 Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(book.author, color = DesignTokens.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 book.progress?.let { WarmProgress(it) }
             }
         }

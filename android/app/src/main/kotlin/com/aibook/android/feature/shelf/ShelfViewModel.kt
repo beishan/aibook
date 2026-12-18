@@ -442,7 +442,8 @@ class ShelfViewModel(
                             visibleInStore = false,
                             source = "SERVER",
                             remoteBookId = remoteId,
-                            importedAt = Instant.EPOCH
+                            importedAt = Instant.EPOCH,
+                            category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath
                         )
                     }
             }

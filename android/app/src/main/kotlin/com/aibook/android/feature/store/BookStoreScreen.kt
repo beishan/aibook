@@ -101,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.CoverSourceBadge
@@ -1193,16 +1194,14 @@ private fun CategoryBookCard(book: StoreBook, onBookClick: (StoreBook) -> Unit =
                     imageUri = book.coverUri,
                     brush = Brush.verticalGradient(listOf(titleColor(book.title), Color(0xFF1C1B18)))
                 )
-                CategorySourceBadge(
-                    text = book.sourceName,
-                    modifier = Modifier
-                        .align(androidx.compose.ui.Alignment.BottomStart)
-                        .padding(6.dp)
+                BookCoverLabels(
+                    author = book.author,
+                    format = book.format,
+                    category = book.categories.firstOrNull { !it.equals(book.format, ignoreCase = true) }
                 )
             }
             Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(book.author, color = DesignTokens.SoftText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(book.format, color = DesignTokens.Accent)
+            CategorySourceBadge(book.sourceName)
         }
     }
 }
@@ -1269,11 +1268,15 @@ private fun LocalCatalogTile(
                         imageUri = book.coverUri,
                         brush = Brush.verticalGradient(listOf(titleColor(book.title), Color(0xFF1C1B18)))
                     )
-                    if (selected != null) StoreSelectionMark(selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
+                    BookCoverLabels(
+                        author = book.author,
+                        format = book.format,
+                        category = book.categories.firstOrNull { !it.equals(book.format, ignoreCase = true) },
+                        trailingBadge = if (selected != null) ({ StoreSelectionMark(selected) }) else null
+                    )
                 }
                 Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                Text(book.format.uppercase(), color = DesignTokens.SoftText, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

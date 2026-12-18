@@ -98,6 +98,7 @@ import com.aibook.android.feature.importer.LocalBookImportViewModel
 import com.aibook.android.feature.importer.rememberLocalBookImportLauncher
 import com.aibook.android.feature.importer.supportedBookMimeTypes
 import com.aibook.android.ui.design.BookCover
+import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignPage
 import com.aibook.android.ui.design.DesignTokens
@@ -452,13 +453,16 @@ internal fun LazyListScope.shelfBookItems(
                         val coverHeight = maxWidth * 1.5f
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box {
-                                ShelfBookCover(book, coverHeight, null, state.isPinned(book))
-                                if (state.managementMode) Box(Modifier.align(Alignment.TopEnd)) {
-                                    ShelfSelectionMark(selected)
-                                }
+                                BookCover(book.title, width = null, height = coverHeight, imageUri = book.coverUri)
+                                BookCoverLabels(
+                                    author = book.author,
+                                    format = book.format.displayName,
+                                    category = book.category,
+                                    leadingBadge = if (state.isPinned(book)) ({ ShelfPinBadge() }) else null,
+                                    trailingBadge = if (state.managementMode) ({ ShelfSelectionMark(selected) }) else null
+                                )
                             }
                             Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text(book.author.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, color = DesignTokens.SoftText)
                             if (book.progress.percent > 0f) {
                                 WarmProgress(book.progress.percent, Modifier.fillMaxWidth())
                             } else {
@@ -478,16 +482,21 @@ private fun ShelfBookCover(book: LocalBook, height: androidx.compose.ui.unit.Dp,
     Box {
         BookCover(book.title, width = width, height = height, imageUri = book.coverUri)
         if (pinned) {
-            Text(
-                "置顶",
-                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.labelSmall
-            )
+            ShelfPinBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
         }
     }
+}
+
+@Composable
+private fun ShelfPinBadge(modifier: Modifier = Modifier) {
+    Text(
+        "置顶",
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        color = MaterialTheme.colorScheme.onPrimary,
+        style = MaterialTheme.typography.labelSmall
+    )
 }
 
 @Composable
