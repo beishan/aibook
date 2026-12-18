@@ -143,20 +143,101 @@
             :label="tag.name"
           />
         </el-select>
-        <el-select
-          v-model="filterSource"
-          class="select-input"
-          filterable
-          placeholder="全部来源"
-          aria-label="书籍来源筛选"
-          @change="changeSource"
+        <el-popover
+          v-model:visible="sourceMenuOpen"
+          trigger="click"
+          placement="bottom-start"
+          :show-arrow="false"
+          :width="sourceDetailLabel ? 'min(414px, calc(100vw - 24px))' : '158px'"
+          :popper-style="{ padding: '6px' }"
+          @after-enter="focusSourceMenu"
+          @after-leave="sourceSearch = ''"
         >
-          <template #prefix><span class="filter-select-label">来源</span></template>
-          <el-option label="全部来源" value="" />
-          <el-option label="上传" value="UPLOAD" />
-          <el-option label="目录扫描" value="DIRECTORY_SCAN" />
-          <el-option label="爬取" value="CRAWLER" />
-        </el-select>
+          <template #reference>
+            <button
+              ref="sourceTrigger"
+              type="button"
+              class="select-input source-trigger"
+              :aria-label="'书籍来源筛选：' + sourceSummary"
+              :aria-expanded="sourceMenuOpen"
+              :title="sourceSummary"
+              @keydown.down.prevent="sourceMenuOpen = true"
+            >
+              <span class="filter-select-label">来源</span>
+              <span class="source-value">{{ sourceSummary }}</span>
+              <el-icon><ArrowDown /></el-icon>
+            </button>
+          </template>
+          <div class="source-menu" @keydown.esc.stop.prevent="closeSourceMenu">
+            <div ref="sourceRoots" class="source-roots" role="group" aria-label="书籍来源">
+              <button
+                v-for="(item, index) in sourceTypes"
+                :key="item.value"
+                type="button"
+                :aria-pressed="filterSource === item.value"
+                @click="chooseSource(item.value)"
+                @keydown.down.prevent="focusSource(index + 1)"
+                @keydown.up.prevent="focusSource(index - 1)"
+                @keydown.right.prevent="expandSource(item.value)"
+              >
+                {{ item.label }}
+                <el-icon v-if="item.details"><ArrowRight /></el-icon>
+              </button>
+            </div>
+            <div
+              v-if="sourceDetailLabel"
+              :key="filterSource"
+              class="source-children"
+              role="group"
+              :aria-label="sourceDetailLabel"
+            >
+              <input
+                ref="sourceSearchInput"
+                v-model="sourceSearch"
+                class="source-search"
+                type="search"
+                :aria-label="'搜索' + sourceDetailLabel"
+                :placeholder="'搜索' + sourceDetailLabel"
+                @keydown.left="returnToSource"
+              />
+              <div class="source-tools">
+                <button type="button" :disabled="!sourceOptions.length" @click="selectAllSources">
+                  全选
+                </button>
+                <button type="button" :disabled="!selectedSources.length" @click="setSourceDetails([])">
+                  清空
+                </button>
+                <span>已选 {{ selectedSources.length }}</span>
+              </div>
+              <p v-if="loadingSources" role="status">加载中…</p>
+              <button v-else-if="sourceLoadFailed" type="button" @click="loadSourceOptions">
+                加载失败，点击重试
+              </button>
+              <p v-else-if="!visibleSourceOptions.length" role="status">
+                {{ sourceSearch ? '没有匹配项' : '暂无可选' + sourceDetailLabel }}
+              </p>
+              <div
+                v-else
+                class="source-list"
+                @keydown.left.prevent="focusSourceMenu"
+              >
+                <label
+                  v-for="option in visibleSourceOptions"
+                  :key="option.value"
+                  :title="option.label"
+                >
+                  <input
+                    v-model="selectedSources"
+                    type="checkbox"
+                    :value="option.value"
+                    @change="handleFilterChange('source')"
+                  />
+                  {{ option.label }}
+                </label>
+              </div>
+            </div>
+          </div>
+        </el-popover>
         <el-select v-model="sortBy" class="select-input" aria-label="排序方式" @change="loadBooks">
           <template #prefix><span class="filter-select-label">排序</span></template>
           <el-option label="添加时间" value="createdAt" />
@@ -177,44 +258,6 @@
           </button>
           <button class="btn btn-text" @click="resetFilters">重置</button>
         </div>
-      </div>
-      <div v-if="sourceDetailLabel" class="source-details">
-        <el-select
-          :key="filterSource"
-          v-model="selectedSources"
-          class="select-input"
-          multiple
-          filterable
-          clearable
-          collapse-tags
-          collapse-tags-tooltip
-          :reserve-keyword="false"
-          :loading="loadingSources"
-          :aria-label="sourceDetailLabel"
-          :placeholder="'全部' + sourceDetailLabel"
-          :no-data-text="'暂无可选' + sourceDetailLabel"
-          @change="handleFilterChange('source')"
-          @visible-change="retrySourceOptions"
-        >
-          <template #prefix>
-            <span class="filter-select-label">{{ sourceDetailLabel }}</span>
-          </template>
-          <el-option
-            v-for="option in sourceOptions"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value"
-            :title="option.label"
-          />
-        </el-select>
-        <button
-          type="button"
-          class="btn btn-text"
-          :disabled="!sourceOptions.length || selectedSources.length === sourceOptions.length"
-          @click="selectAllSources"
-        >
-          全选
-        </button>
       </div>
       <p v-if="searchResultMode === 'hybrid'" class="search-mode-status" role="status">
         综合搜索结果按相关度排列。
@@ -790,7 +833,7 @@ import { useBookNameDisplay } from '@/composables/useBookNameDisplay'
 import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
-import { Hide, MoreFilled, View } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, Hide, MoreFilled, View } from '@element-plus/icons-vue'
 import { message, confirm } from '@/utils/message'
 import api from '@/utils/api'
 import { formatChinaDate } from '@/utils/dateTime'
@@ -855,31 +898,82 @@ const semanticSearchAvailable = ref(false)
 const semanticSearch = ref(false)
 const searchResultMode = ref<'hybrid' | 'keyword-fallback' | ''>('')
 const filterSource = ref<NonNullable<Book['sourceType']> | ''>('')
-const sourceDetailLabel = computed(() => {
-  if (filterSource.value === 'CRAWLER') return '来源网站'
-  if (filterSource.value === 'DIRECTORY_SCAN') return '扫描配置'
-  return ''
-})
+const sourceTypes = [
+  { value: '', label: '全部来源', details: '' },
+  { value: 'UPLOAD', label: '上传', details: '' },
+  { value: 'DIRECTORY_SCAN', label: '目录扫描', details: '扫描配置' },
+  { value: 'CRAWLER', label: '爬取', details: '来源网站' },
+] as const
+const currentSource = computed(() => sourceTypes.find(item => item.value === filterSource.value)!)
+const sourceDetailLabel = computed(() => currentSource.value.details)
+const sourceMenuOpen = ref(false)
+const sourceTrigger = ref<HTMLButtonElement>()
+const sourceRoots = ref<HTMLElement>()
+const sourceSearchInput = ref<HTMLInputElement>()
+const sourceSearch = ref('')
 const selectedSources = ref<string[]>([])
 const sourceOptions = ref<{ value: string, label: string }[]>([])
 const loadingSources = ref(false)
+const sourceLoadFailed = ref(false)
 let sourceRequest = 0
 
-function changeSource() {
+const visibleSourceOptions = computed(() => {
+  const query = sourceSearch.value.trim().toLowerCase()
+  return sourceOptions.value.filter(item => item.label.toLowerCase().includes(query))
+})
+
+const sourceSummary = computed(() => {
+  const count = selectedSources.value.length
+  if (!count) return currentSource.value.label
+  if (count > 1) return `${currentSource.value.label} (${count})`
+  return sourceOptions.value.find(item => item.value === selectedSources.value[0])?.label
+    ?? currentSource.value.label
+})
+
+function focusSource(index: number) {
+  const size = sourceTypes.length
+  sourceRoots.value?.querySelectorAll('button')[(index + size) % size]?.focus()
+}
+
+function focusSourceMenu() {
+  focusSource(sourceTypes.indexOf(currentSource.value))
+}
+
+function closeSourceMenu() {
+  sourceMenuOpen.value = false
+  sourceTrigger.value?.focus()
+}
+
+function returnToSource(event: KeyboardEvent) {
+  if (sourceSearchInput.value?.selectionStart === 0) {
+    event.preventDefault()
+    focusSourceMenu()
+  }
+}
+
+function expandSource(value: typeof filterSource.value) {
+  if (!sourceTypes.some(item => item.value === value && item.details)) return
+  void chooseSource(value)
+  nextTick(() => sourceSearchInput.value?.focus())
+}
+
+function chooseSource(value: typeof filterSource.value) {
+  if (value === filterSource.value) {
+    if (!sourceDetailLabel.value) closeSourceMenu()
+    return
+  }
+  filterSource.value = value
+  sourceSearch.value = ''
   selectedSources.value = []
   sourceOptions.value = []
+  if (!sourceDetailLabel.value) closeSourceMenu()
   handleFilterChange('source')
   return loadSourceOptions()
 }
 
-function retrySourceOptions(open: boolean) {
-  if (open && !loadingSources.value && !sourceOptions.value.length) {
-    void loadSourceOptions()
-  }
-}
-
 async function loadSourceOptions() {
   const request = ++sourceRequest
+  sourceLoadFailed.value = false
   loadingSources.value = !!sourceDetailLabel.value
   if (!loadingSources.value) return
   try {
@@ -896,14 +990,18 @@ async function loadSourceOptions() {
         .map(directory => ({ value: String(directory.id), label: directory.path }))
     }
   } catch {
-    if (request === sourceRequest) message.error(`加载${sourceDetailLabel.value}失败，请重新展开重试`)
+    if (request === sourceRequest) sourceLoadFailed.value = true
   } finally {
     if (request === sourceRequest) loadingSources.value = false
   }
 }
 
 function selectAllSources() {
-  selectedSources.value = sourceOptions.value.map(option => option.value)
+  setSourceDetails(sourceOptions.value.map(option => option.value))
+}
+
+function setSourceDetails(values: string[]) {
+  selectedSources.value = values
   handleFilterChange('source')
 }
 
@@ -1178,6 +1276,9 @@ const handleFilterChange = (_type: 'format' | 'status' | 'category' | 'tag' | 's
 const resetFilters = () => {
   semanticSearch.value = false
   filterSource.value = ''
+  sourceMenuOpen.value = false
+  sourceSearch.value = ''
+  sourceLoadFailed.value = false
   selectedSources.value = []
   sourceOptions.value = []
   sourceRequest++
@@ -1756,16 +1857,142 @@ onMounted(async () => {
   min-width: 140px;
 }
 
-.source-details {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.source-trigger {
+  display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
-  max-width: 520px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
 }
 
-.source-details > .select-input,
+.source-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.source-trigger .el-icon {
+  color: var(--text-tertiary);
+}
+
+.source-trigger[aria-expanded="true"] .el-icon {
+  transform: rotate(180deg);
+}
+
+.source-menu {
+  display: flex;
+  color: var(--el-text-color-regular);
+  font-size: 14px;
+  max-height: 65dvh;
+  overflow: auto;
+}
+
+.source-roots {
+  flex: 1;
+  min-width: 108px;
+}
+
+.source-menu button,
+.source-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.source-roots button {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.source-menu button:enabled:hover,
+.source-list label:hover {
+  background: var(--el-fill-color-light);
+}
+
+.source-menu .source-roots [aria-pressed="true"] {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.source-trigger:focus-visible,
+.source-menu :focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+.source-children {
+  flex: 0 1 72%;
+  min-width: 0;
+  margin-left: 6px;
+  padding: 4px 4px 4px 10px;
+  border-left: 1px solid var(--el-border-color-lighter);
+}
+
+.source-search {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: var(--el-bg-color);
+  color: inherit;
+}
+
+.source-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.source-tools button {
+  padding-inline: 6px;
+  color: var(--el-color-primary);
+}
+
+.source-tools button:disabled {
+  cursor: default;
+  color: var(--el-text-color-disabled);
+}
+
+.source-tools span {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.source-list {
+  max-height: min(260px, 38dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.source-list label {
+  overflow-wrap: anywhere;
+}
+
+.source-list input {
+  flex: none;
+  accent-color: var(--el-color-primary);
+}
+
 .filter-row > .select-input {
   width: 100%;
   min-width: 0;
