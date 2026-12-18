@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
@@ -1200,7 +1201,7 @@ private fun CategoryBookCard(book: StoreBook, onBookClick: (StoreBook) -> Unit =
                     category = book.categories.firstOrNull { !it.equals(book.format, ignoreCase = true) }
                 )
             }
-            Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BookCardTitle(book.title)
             CategorySourceBadge(book.sourceName)
         }
     }
@@ -1275,8 +1276,11 @@ private fun LocalCatalogTile(
                         trailingBadge = if (selected != null) ({ StoreSelectionMark(selected) }) else null
                     )
                 }
-                Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                BookCardTitle(
+                    book.title,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
     }

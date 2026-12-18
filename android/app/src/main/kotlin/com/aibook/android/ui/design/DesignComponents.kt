@@ -1,10 +1,12 @@
 package com.aibook.android.ui.design
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -187,6 +189,23 @@ fun BookCover(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun BookCardTitle(
+    title: String,
+    fontWeight: FontWeight = FontWeight.Bold,
+    style: TextStyle = MaterialTheme.typography.bodyLarge
+) {
+    Text(
+        text = title.replace('\n', ' ').replace('\r', ' '),
+        modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
+        fontWeight = fontWeight,
+        style = style,
+        maxLines = 1,
+        softWrap = false
+    )
 }
 
 @Composable

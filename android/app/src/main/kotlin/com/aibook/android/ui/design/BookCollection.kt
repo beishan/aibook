@@ -179,7 +179,7 @@ fun BookGrid(
                         leadingBadge = { CoverSourceBadge(book.source.sourceName) }
                     )
                 }
-                Text(book.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BookCardTitle(book.title)
                 book.progress?.let { WarmProgress(it) }
             }
         }

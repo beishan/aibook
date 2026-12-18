@@ -80,6 +80,7 @@ import com.aibook.android.core.network.api.PersonalLibrary
 import com.aibook.android.core.network.api.PersonalLibraryHome
 import com.aibook.android.core.network.api.dto.BookDTO
 import com.aibook.android.di.ServiceLocator
+import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
@@ -576,7 +577,7 @@ private fun LazyListScope.bookRows(
                                         category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath
                                     )
                                 }
-                                Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                                BookCardTitle(book.title, fontWeight = FontWeight.Normal)
                             }
                         }
                     }

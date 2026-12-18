@@ -97,6 +97,7 @@ import com.aibook.android.core.model.ShelfFolder
 import com.aibook.android.feature.importer.LocalBookImportViewModel
 import com.aibook.android.feature.importer.rememberLocalBookImportLauncher
 import com.aibook.android.feature.importer.supportedBookMimeTypes
+import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
@@ -462,7 +463,7 @@ internal fun LazyListScope.shelfBookItems(
                                     trailingBadge = if (state.managementMode) ({ ShelfSelectionMark(selected) }) else null
                                 )
                             }
-                            Text(book.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            BookCardTitle(book.title, fontWeight = FontWeight.SemiBold)
                             if (book.progress.percent > 0f) {
                                 WarmProgress(book.progress.percent, Modifier.fillMaxWidth())
                             } else {
