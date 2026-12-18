@@ -137,6 +137,7 @@ fun CloudStoreScreen(
     var tagId by rememberSaveable(serverUrl, accountName) { mutableStateOf<Long?>(null) }
     var byTitle by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(false) }
+    var fourColumns by rememberSaveable { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var globalListTitle by remember(globalListId) { mutableStateOf<String?>(null) }
     var library by remember(libraryId, loggedIn, serverUrl, accountName) { mutableStateOf<PersonalLibrary?>(null) }
@@ -416,7 +417,14 @@ fun CloudStoreScreen(
                                     TextButton(onClick = { byTitle = !byTitle }) {
                                         Text(if (byTitle) "按书名 ▾" else "最近入库 ▾")
                                     }
-                                    BookLayoutSwitch(if (listMode) 1 else 0, onSelected = { listMode = it == 1 })
+                                    BookLayoutSwitch(
+                                        selectedIndex = if (listMode) 1 else if (fourColumns) 2 else 0,
+                                        onSelected = { mode ->
+                                            listMode = mode == 1
+                                            fourColumns = mode == 2
+                                        },
+                                        allowFourColumns = true
+                                    )
                                 }
                             }
                         }
@@ -527,6 +535,7 @@ fun CloudStoreScreen(
                     bookRows(
                         data.books,
                         listMode = libraryId == null && (tab == 1 || listMode),
+                        gridColumns = if (libraryId == null && fourColumns) 4 else 3,
                         cover = repository::resolveCoverUrl,
                         onBook = onBook
                     )
@@ -642,9 +651,11 @@ private fun LazyListScope.bookRows(
     books: List<BookDTO>,
     listMode: Boolean,
     cover: (String?) -> String?,
-    onBook: (Long) -> Unit
+    onBook: (Long) -> Unit,
+    gridColumns: Int = 3
 ) {
-    items(books.chunked(if (listMode) 1 else 3)) { row ->
+    val columns = if (listMode) 1 else gridColumns
+    items(books.chunked(columns)) { row ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -683,7 +694,7 @@ private fun LazyListScope.bookRows(
                     }
                 }
             }
-            if (!listMode) repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            if (!listMode) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

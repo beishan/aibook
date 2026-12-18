@@ -321,8 +321,8 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             composable(Screen.Store.route) {
                 PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     BookStoreScreen(
-                        onSearchClick = { listMode, sortByTitle ->
-                            navController.navigate(Screen.LocalStoreSearch.createRoute(listMode, sortByTitle))
+                        onSearchClick = { columns, sortByTitle ->
+                            navController.navigate(Screen.LocalStoreSearch.createRoute(columns, sortByTitle))
                         },
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }
                     )
@@ -521,12 +521,14 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 route = Screen.LocalStoreSearch.route,
                 arguments = listOf(
                     navArgument("listMode") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("gridColumns") { type = NavType.IntType; defaultValue = 3 },
                     navArgument("sortByTitle") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { entry ->
                 PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     LocalStoreSearchScreen(
                         listMode = entry.arguments?.getBoolean("listMode") == true,
+                        gridColumns = entry.arguments?.getInt("gridColumns") ?: 3,
                         sortByTitle = entry.arguments?.getBoolean("sortByTitle") == true,
                         onBack = { navController.popBackStack() },
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) }

@@ -104,6 +104,7 @@ import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
+import com.aibook.android.ui.design.bookLayoutColumns
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.CoverSourceBadge
 import com.aibook.android.ui.design.DetailActionButton
@@ -122,7 +123,7 @@ import com.aibook.android.core.data.repository.DownloadStatus
 
 @Composable
 fun BookStoreScreen(
-    onSearchClick: (listMode: Boolean, sortByTitle: Boolean) -> Unit,
+    onSearchClick: (columns: Int, sortByTitle: Boolean) -> Unit,
     onBookClick: (String) -> Unit,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
@@ -139,10 +140,11 @@ fun BookStoreScreen(
     }
     val selectedLocalBooks = filteredBooks.filter { it.id in selectedIds }
     val allLocalSelected = filteredBooks.isNotEmpty() && filteredBooks.all { it.id in selectedIds }
-    val listMode = viewMode == 1
+    val columns = bookLayoutColumns(viewMode)
+    val listMode = columns == 1
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(if (listMode) 1 else 3),
+        columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
             start = DesignTokens.PagePadding,
@@ -168,7 +170,7 @@ fun BookStoreScreen(
                         selectedIds = emptySet()
                     }) { Text("完成") }
                 } else {
-                    IconButton(onClick = { onSearchClick(listMode, sort == StoreSortOption.TITLE) }) {
+                    IconButton(onClick = { onSearchClick(columns, sort == StoreSortOption.TITLE) }) {
                         Icon(Icons.Default.Search, contentDescription = "搜索本地书籍")
                     }
                 }
@@ -224,7 +226,7 @@ fun BookStoreScreen(
                             }
                     }
                 }
-                BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+                BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
             }
         }
         actionState.message?.let { message ->
@@ -745,6 +747,7 @@ fun LocalStoreSearchScreen(
     onBack: () -> Unit,
     onBookClick: (String) -> Unit,
     listMode: Boolean = false,
+    gridColumns: Int = 3,
     sortByTitle: Boolean = false,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
@@ -763,7 +766,7 @@ fun LocalStoreSearchScreen(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(if (listMode) 1 else 3),
+        columns = GridCells.Fixed(if (listMode) 1 else gridColumns.coerceIn(3, 4)),
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
             start = DesignTokens.PagePadding,

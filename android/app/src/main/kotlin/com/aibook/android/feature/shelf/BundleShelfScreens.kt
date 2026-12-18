@@ -292,7 +292,7 @@ fun ShelfFolderDetailScreen(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleLarge
             )
-            BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+            BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
             IconButton(onClick = {
                 searchVisible = !searchVisible
                 if (!searchVisible) query = ""

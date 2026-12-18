@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,7 +109,23 @@ fun SlidingSegmentedControl(
 }
 
 @Composable
-fun BookLayoutSwitch(selectedIndex: Int, onSelected: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun BookLayoutSwitch(
+    selectedIndex: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    allowFourColumns: Boolean = false
+) {
+    if (allowFourColumns) {
+        val modes = listOf(0, 2, 1)
+        SlidingSegmentedControl(
+            options = listOf("三列卡片", "四列卡片", "列表"),
+            selectedIndex = modes.indexOf(selectedIndex).coerceAtLeast(0),
+            onSelected = { onSelected(modes[it]) },
+            modifier = modifier.width(126.dp),
+            icons = listOf(Icons.Default.GridView, Icons.Default.GridOn, Icons.AutoMirrored.Filled.ViewList)
+        )
+        return
+    }
     SlidingSegmentedControl(
         options = listOf("网格", "列表"),
         selectedIndex = selectedIndex,
@@ -116,4 +133,10 @@ fun BookLayoutSwitch(selectedIndex: Int, onSelected: (Int) -> Unit, modifier: Mo
         modifier = modifier.width(90.dp),
         icons = listOf(Icons.Default.GridView, Icons.AutoMirrored.Filled.ViewList)
     )
+}
+
+internal fun bookLayoutColumns(mode: Int): Int = when (mode) {
+    1 -> 1
+    2 -> 4
+    else -> 3
 }

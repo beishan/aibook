@@ -101,6 +101,7 @@ import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
+import com.aibook.android.ui.design.bookLayoutColumns
 import com.aibook.android.ui.design.DesignPage
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SoftCard
@@ -172,7 +173,7 @@ fun ShelfScreen(
         }
     }
     val prefs = remember(context) { ShelfPreferences.preferences(context) }
-    var viewMode by rememberSaveable { mutableIntStateOf(initialViewMode ?: prefs.getInt("reading_view_mode", 0).coerceIn(0, 1)) }
+    var viewMode by rememberSaveable { mutableIntStateOf(initialViewMode ?: prefs.getInt("reading_view_mode", 0).coerceIn(0, 2)) }
     var showContinueReadingCards by remember {
         mutableStateOf(ShelfPreferences.showContinueReadingCards(prefs))
     }
@@ -243,7 +244,7 @@ fun ShelfScreen(
         title = if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
         modifier = Modifier.fillMaxSize(),
         actions = {
-            BookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+            BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
             Icon(
                 if (showSearch) Icons.Default.Close else Icons.Default.Search,
                 contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
@@ -423,7 +424,7 @@ internal fun LazyListScope.shelfBookItems(
     onSelect: (LocalBook) -> Unit,
     onLongPress: (LocalBook) -> Unit
 ) {
-    val columns = if (viewMode == 0) 3 else 1
+    val columns = bookLayoutColumns(viewMode)
     items(books.chunked(columns), key = { it.first().id }) { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEach { book ->
