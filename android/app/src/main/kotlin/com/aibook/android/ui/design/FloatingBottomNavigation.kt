@@ -90,9 +90,7 @@ internal data class FloatingNavigationItem(val label: String, val icon: ImageVec
 
 private val compactNavigationItemHeight = 48.dp
 private val compactNavigationInnerPadding = 2.dp
-private val compactNavigationOuterPadding = 2.dp
-internal val compactFloatingNavigationHeight =
-    compactNavigationItemHeight + compactNavigationInnerPadding * 2 + compactNavigationOuterPadding * 2
+internal val compactFloatingNavigationHeight = compactNavigationItemHeight
 
 @Composable
 internal fun FloatingBottomNavigation(
@@ -129,7 +127,7 @@ internal fun FloatingGlassNavigation(
     val light = colors.surface.luminance() > 0.5f
     val itemHeight = if (compact) compactNavigationItemHeight else 49.dp
     val innerPadding = if (compact) compactNavigationInnerPadding else 4.dp
-    val outerPadding = if (compact) compactNavigationOuterPadding else 7.dp
+    val outerPadding = if (compact) 0.dp else 7.dp
     val highlight = Color.White.copy(alpha = if (light) 0.92f else 0.20f)
     val lens = Brush.verticalGradient(
         listOf(
@@ -150,7 +148,7 @@ internal fun FloatingGlassNavigation(
         BoxWithConstraints(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
                 .floatingGlass(pageLayer, pagePosition, compact)
-                .padding(innerPadding)
+                .padding(horizontal = innerPadding, vertical = if (compact) 0.dp else innerPadding)
                 .height(itemHeight)
                 .selectableGroup()
         ) {
