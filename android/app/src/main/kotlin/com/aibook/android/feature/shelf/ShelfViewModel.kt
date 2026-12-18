@@ -443,7 +443,8 @@ class ShelfViewModel(
                             source = "SERVER",
                             remoteBookId = remoteId,
                             importedAt = Instant.EPOCH,
-                            category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath
+                            category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath,
+                            remoteFormat = book.format?.takeIf(String::isNotBlank)
                         )
                     }
             }

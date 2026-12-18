@@ -477,7 +477,7 @@ internal fun LazyListScope.shelfBookItems(
                                 BookCover(book.title, width = null, height = coverHeight, imageUri = book.coverUri)
                                 BookCoverLabels(
                                     author = book.author,
-                                    format = book.format.displayName,
+                                    format = book.remoteFormat ?: book.format.displayName,
                                     category = book.category,
                                     leadingBadge = if (state.isPinned(book)) ({ ShelfPinBadge() }) else null,
                                     trailingBadge = if (state.managementMode) ({ ShelfSelectionMark(selected) }) else null

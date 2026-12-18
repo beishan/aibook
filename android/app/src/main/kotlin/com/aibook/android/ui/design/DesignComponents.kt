@@ -238,7 +238,10 @@ internal fun BoxScope.BookCoverLabels(
             modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            formatLabel?.let { BookCoverLabel(it) }
+            formatLabel?.let {
+                val label = if (it.equals("STRUCTURED", ignoreCase = true) || it == "结构化章节") "S" else it
+                BookCoverLabel(label)
+            }
             categoryLabel?.let { BookCoverLabel(it) }
         }
     }
