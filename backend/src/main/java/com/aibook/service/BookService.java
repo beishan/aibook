@@ -71,6 +71,8 @@ public class BookService {
         return bookRepository.findSourceSites(user, Book.SourceType.CRAWLER);
     }
 
+    public record SourceDetails(List<String> sites, List<Long> directories) {}
+
     @Transactional(readOnly = true)
     public Page<BookDTO> filterBooks(User user, String keyword, String format, String status,
             Long categoryId, boolean includeChildren, Long tagId, String sourceType,
@@ -84,22 +86,24 @@ public class BookService {
             String sourceSiteName, Pageable pageable, java.time.LocalDate addedFrom,
             java.time.LocalDate addedTo) {
         return filterBooks(user, keyword, format, status, categoryId, includeChildren, tagId,
-                sourceType, sourceSiteName, pageable, addedFrom, addedTo, null);
+                sourceType, new SourceDetails(
+                        sourceSiteName == null || sourceSiteName.isBlank() ? List.of() : List.of(sourceSiteName),
+                        List.of()), pageable, addedFrom, addedTo, null);
     }
 
     @Transactional(readOnly = true)
     public Page<BookDTO> filterBooks(User user, String keyword, String format, String status,
             Long categoryId, boolean includeChildren, Long tagId, String sourceType,
-            String sourceSiteName, Pageable pageable, java.time.LocalDate addedFrom,
+            SourceDetails details, Pageable pageable, java.time.LocalDate addedFrom,
             java.time.LocalDate addedTo, Long excludeLibraryId) {
         var specification = libraryBookSpecification(user, keyword, format, status, categoryId,
-                includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+                includeChildren, tagId, sourceType, details, addedFrom, addedTo, excludeLibraryId);
         return bookRepository.findAll(specification, pageable).map(this::convertToDTO);
     }
 
     public Specification<Book> libraryBookSpecification(User user, String keyword, String format, String status,
             Long categoryId, boolean includeChildren, Long tagId, String sourceType,
-            String sourceSiteName, java.time.LocalDate addedFrom, java.time.LocalDate addedTo,
+            SourceDetails details, java.time.LocalDate addedFrom, java.time.LocalDate addedTo,
             Long excludeLibraryId) {
         if (excludeLibraryId != null && bookRepository.countOwnedLibrary(excludeLibraryId, user.getId()) != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "图书馆不存在或无权访问");
@@ -109,9 +113,11 @@ public class BookService {
         }
         Book.SourceType source = parseFilterEnum(sourceType, Book.SourceType.class, "书籍来源");
         Book.ReadingStatus readingStatus = parseFilterEnum(status, Book.ReadingStatus.class, "阅读状态");
-        if (sourceSiteName != null && !sourceSiteName.isBlank()
-                && source != Book.SourceType.CRAWLER) {
+        if (!details.sites().isEmpty() && source != Book.SourceType.CRAWLER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "网站来源必须选择爬取类型");
+        }
+        if (!details.directories().isEmpty() && source != Book.SourceType.DIRECTORY_SCAN) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "扫描配置必须选择目录扫描类型");
         }
         List<Long> categoryIds = null;
         if (categoryId != null) {
@@ -131,11 +137,19 @@ public class BookService {
             scanSources.select(cb.literal(1L)).where(cb.equal(scanSource.get("book"), root));
             var visibleSources = query.subquery(Long.class);
             var visibleSource = visibleSources.from(BookScanSource.class);
-            visibleSources.select(cb.literal(1L)).where(
-                    cb.equal(visibleSource.get("book"), root),
-                    cb.or(cb.isTrue(visibleSource.get("scanDirectory").get("libraryVisible")),
-                            cb.isNull(visibleSource.get("scanDirectory").get("libraryVisible"))));
-            predicates.add(cb.or(cb.not(cb.exists(scanSources)), cb.exists(visibleSources)));
+            var directory = visibleSource.get("scanDirectory");
+            var visible = cb.or(cb.isTrue(directory.get("libraryVisible")),
+                    cb.isNull(directory.get("libraryVisible")));
+            var sameBook = cb.equal(visibleSource.get("book"), root);
+            visibleSources.select(cb.literal(1L));
+            if (details.directories().isEmpty()) {
+                visibleSources.where(sameBook, visible);
+                predicates.add(cb.or(cb.not(cb.exists(scanSources)), cb.exists(visibleSources)));
+            } else {
+                visibleSources.where(sameBook, visible, cb.equal(directory.get("user"), user),
+                        directory.get("id").in(details.directories()));
+                predicates.add(cb.exists(visibleSources));
+            }
             if (excludeLibraryId != null) {
                 var membership = query.subquery(Long.class);
                 var member = membership.from(LibraryMembershipView.class);
@@ -164,8 +178,8 @@ public class BookService {
                 predicates.add(cb.equal(root.join("tags").get("id"), tagId));
             }
             if (source != null) predicates.add(cb.equal(root.get("sourceType"), source));
-            if (sourceSiteName != null && !sourceSiteName.isBlank()) {
-                predicates.add(cb.equal(root.get("sourceSiteName"), sourceSiteName));
+            if (!details.sites().isEmpty()) {
+                predicates.add(root.get("sourceSiteName").in(details.sites()));
             }
             if (keyword != null && !keyword.isBlank()) {
                 String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";

@@ -111,7 +111,8 @@ public class BookController {
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "false") boolean semantic,
             @RequestParam(required = false) String sourceType,
-            @RequestParam(required = false) String sourceSiteName,
+            @RequestParam org.springframework.util.MultiValueMap<String, String> params,
+            @RequestParam(required = false) List<Long> scanDirectoryIds,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso =
                     org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate addedFrom,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso =
@@ -123,11 +124,16 @@ public class BookController {
         Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
         PageRequest pageRequest = PageRequest.of(page, size, sort);
 
+        // Read repeated parameters directly so a comma inside one website name stays intact.
+        var details = new BookService.SourceDetails(
+                params.getOrDefault("sourceSiteName", List.of()).stream()
+                        .filter(name -> !name.isBlank()).toList(),
+                scanDirectoryIds == null ? List.of() : scanDirectoryIds);
         if (semantic && keyword != null && !keyword.isBlank() && hybridSearch.available()) {
             var eligible = bookService.libraryBookSpecification(user, null, format, status, categoryId,
-                    includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+                    includeChildren, tagId, sourceType, details, addedFrom, addedTo, excludeLibraryId);
             var lexical = bookService.libraryBookSpecification(user, keyword, format, status, categoryId,
-                    includeChildren, tagId, sourceType, sourceSiteName, addedFrom, addedTo, excludeLibraryId);
+                    includeChildren, tagId, sourceType, details, addedFrom, addedTo, excludeLibraryId);
             var result = hybridSearch.search(keyword, eligible, lexical, pageRequest);
             if (result.isPresent()) {
                 return ResponseEntity.ok().header("X-Book-Search-Mode", "hybrid").body(result.get());
@@ -135,7 +141,7 @@ public class BookController {
         }
 
         Page<BookDTO> books = bookService.filterBooks(user, keyword, format, status, categoryId,
-                includeChildren, tagId, sourceType, sourceSiteName, pageRequest, addedFrom, addedTo, excludeLibraryId);
+                includeChildren, tagId, sourceType, details, pageRequest, addedFrom, addedTo, excludeLibraryId);
         return ResponseEntity.ok().header("X-Book-Search-Mode", "keyword").body(books);
     }
 

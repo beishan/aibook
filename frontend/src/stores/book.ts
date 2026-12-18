@@ -108,7 +108,8 @@ export const useBookStore = defineStore('book', () => {
       keyword?: string
       semantic?: boolean
       sourceType?: Book['sourceType']
-      sourceSiteName?: string
+      sourceSiteName?: string[]
+      scanDirectoryIds?: string[]
     } = {},
   ) {
     const request = ++bookListRequest
@@ -116,6 +117,7 @@ export const useBookStore = defineStore('book', () => {
     try {
       const response = await api.get('/api/books', {
         params: { page, size, sortBy, sortDir, ...filters },
+        paramsSerializer: { indexes: null },
         timeout: filters.semantic ? 40000 : undefined,
       })
       const data: BookPage = {

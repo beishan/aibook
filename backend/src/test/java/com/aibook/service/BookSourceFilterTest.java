@@ -46,7 +46,7 @@ class BookSourceFilterTest {
         verify(cb, times(2)).exists(any(Subquery.class));
         verify(cb).not(any());
         verify(cb).equal(root.get("sourceType"), Book.SourceType.CRAWLER);
-        verify(cb).equal(root.get("sourceSiteName"), "示例网站");
+        verify(root.get("sourceSiteName")).in(List.of("示例网站"));
         verify(cb).equal(root.get("format"), "epub");
         verify(cb).equal(root.get("readingStatus"), Book.ReadingStatus.READING);
         verify(root.get("category").get("id")).in(List.of(7L, 8L));
@@ -54,6 +54,28 @@ class BookSourceFilterTest {
         verify(query).distinct(true);
         verify(cb, times(4)).like(any(), eq("%三体%"));
         verify(categories).getOwnedCategory(7L, user);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void limitsSelectedDirectoriesToVisibleConfigurationsOfCurrentUser() {
+        var details = new BookService.SourceDetails(List.of(), List.of(3L, 5L));
+        var spec = service.libraryBookSpecification(user, null, null, null, null, false,
+                null, "DIRECTORY_SCAN", details, null, null, null);
+        Root<Book> root = mock(Root.class, RETURNS_DEEP_STUBS);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        spec.toPredicate(root, query, cb);
+        var directory = query.subquery(Long.class).from(com.aibook.model.entity.BookScanSource.class)
+                .get("scanDirectory");
+        verify(directory.get("id")).in(details.directories());
+        verify(cb).equal(directory.get("user"), user);
+        verify(cb).isTrue(directory.get("libraryVisible"));
+        verify(cb).exists(any(Subquery.class));
+        verify(cb, never()).not(any());
+        assertThatThrownBy(() -> service.libraryBookSpecification(user, null, null, null, null,
+                false, null, "CRAWLER", details, null, null, null))
+                .isInstanceOf(ResponseStatusException.class);
     }
 
     @Test
@@ -105,7 +127,7 @@ class BookSourceFilterTest {
         Pageable pageable = PageRequest.of(1, 24);
         when(repository.countOwnedLibrary(8L, user.getId())).thenReturn(1L);
         when(repository.findAll(any(Specification.class), eq(pageable))).thenReturn(Page.empty(pageable));
-        service.filterBooks(user, null, "epub", null, null, false, null, null, null,
+        service.filterBooks(user, null, "epub", null, null, false, null, null, new BookService.SourceDetails(List.of(), List.of()),
                 pageable, null, null, 8L);
         ArgumentCaptor<Specification<Book>> captor = ArgumentCaptor.forClass(Specification.class);
         verify(repository).findAll(captor.capture(), eq(pageable));
@@ -127,7 +149,8 @@ class BookSourceFilterTest {
     void rejectsForeignOrMissingExcludedLibrary() {
         when(repository.countOwnedLibrary(8L, user.getId())).thenReturn(0L);
         assertThatThrownBy(() -> service.filterBooks(user, null, null, null, null, false,
-                null, null, null, PageRequest.of(0, 24), null, null, 8L))
+                null, null, new BookService.SourceDetails(List.of(), List.of()),
+                PageRequest.of(0, 24), null, null, 8L))
                 .isInstanceOf(ResponseStatusException.class);
         verify(repository, never()).findAll(any(Specification.class), any(Pageable.class));
     }

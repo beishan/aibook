@@ -149,20 +149,13 @@
           filterable
           placeholder="全部来源"
           aria-label="书籍来源筛选"
-          @visible-change="loadSourceSites"
-          @change="handleFilterChange('source')"
+          @change="changeSource"
         >
           <template #prefix><span class="filter-select-label">来源</span></template>
           <el-option label="全部来源" value="" />
           <el-option label="上传" value="UPLOAD" />
           <el-option label="目录扫描" value="DIRECTORY_SCAN" />
-          <el-option label="爬取（全部网站）" value="CRAWLER" />
-          <el-option
-            v-for="site in sourceSites"
-            :key="site"
-            :label="`爬取 · ${site}`"
-            :value="`site:${site}`"
-          />
+          <el-option label="爬取" value="CRAWLER" />
         </el-select>
         <el-select v-model="sortBy" class="select-input" aria-label="排序方式" @change="loadBooks">
           <template #prefix><span class="filter-select-label">排序</span></template>
@@ -184,6 +177,44 @@
           </button>
           <button class="btn btn-text" @click="resetFilters">重置</button>
         </div>
+      </div>
+      <div v-if="sourceDetailLabel" class="source-details">
+        <el-select
+          :key="filterSource"
+          v-model="selectedSources"
+          class="select-input"
+          multiple
+          filterable
+          clearable
+          collapse-tags
+          collapse-tags-tooltip
+          :reserve-keyword="false"
+          :loading="loadingSources"
+          :aria-label="sourceDetailLabel"
+          :placeholder="'全部' + sourceDetailLabel"
+          :no-data-text="'暂无可选' + sourceDetailLabel"
+          @change="handleFilterChange('source')"
+          @visible-change="retrySourceOptions"
+        >
+          <template #prefix>
+            <span class="filter-select-label">{{ sourceDetailLabel }}</span>
+          </template>
+          <el-option
+            v-for="option in sourceOptions"
+            :key="option.value"
+            :label="option.label"
+            :value="option.value"
+            :title="option.label"
+          />
+        </el-select>
+        <button
+          type="button"
+          class="btn btn-text"
+          :disabled="!sourceOptions.length || selectedSources.length === sourceOptions.length"
+          @click="selectAllSources"
+        >
+          全选
+        </button>
       </div>
       <p v-if="searchResultMode === 'hybrid'" class="search-mode-status" role="status">
         综合搜索结果按相关度排列。
@@ -823,17 +854,57 @@ const searchKeyword = ref('')
 const semanticSearchAvailable = ref(false)
 const semanticSearch = ref(false)
 const searchResultMode = ref<'hybrid' | 'keyword-fallback' | ''>('')
-const filterSource = ref('')
-const sourceSites = ref<string[]>([])
+const filterSource = ref<NonNullable<Book['sourceType']> | ''>('')
+const sourceDetailLabel = computed(() => {
+  if (filterSource.value === 'CRAWLER') return '来源网站'
+  if (filterSource.value === 'DIRECTORY_SCAN') return '扫描配置'
+  return ''
+})
+const selectedSources = ref<string[]>([])
+const sourceOptions = ref<{ value: string, label: string }[]>([])
+const loadingSources = ref(false)
+let sourceRequest = 0
 
-async function loadSourceSites(visible:boolean) {
-  if (!visible) return
-  try {
-    const {data} = await api.get<string[]>('/api/books/source-sites')
-    sourceSites.value = data
-  } catch {
-    message.error('加载来源网站失败，请重试')
+function changeSource() {
+  selectedSources.value = []
+  sourceOptions.value = []
+  handleFilterChange('source')
+  return loadSourceOptions()
+}
+
+function retrySourceOptions(open: boolean) {
+  if (open && !loadingSources.value && !sourceOptions.value.length) {
+    void loadSourceOptions()
   }
+}
+
+async function loadSourceOptions() {
+  const request = ++sourceRequest
+  loadingSources.value = !!sourceDetailLabel.value
+  if (!loadingSources.value) return
+  try {
+    if (filterSource.value === 'CRAWLER') {
+      const { data } = await api.get<string[]>('/api/books/source-sites')
+      if (request !== sourceRequest) return
+      sourceOptions.value = data.map(site => ({ value: site, label: site }))
+    } else {
+      type Directory = { id: number, path: string, libraryVisible?: boolean }
+      const { data } = await api.get<Directory[]>('/api/scan-directories')
+      if (request !== sourceRequest) return
+      sourceOptions.value = data
+        .filter(directory => directory.libraryVisible !== false)
+        .map(directory => ({ value: String(directory.id), label: directory.path }))
+    }
+  } catch {
+    if (request === sourceRequest) message.error(`加载${sourceDetailLabel.value}失败，请重新展开重试`)
+  } finally {
+    if (request === sourceRequest) loadingSources.value = false
+  }
+}
+
+function selectAllSources() {
+  selectedSources.value = sourceOptions.value.map(option => option.value)
+  handleFilterChange('source')
 }
 
 const filterFormat = ref('')
@@ -1062,7 +1133,7 @@ const loadBooks = async () => {
   coversPreparing.value = true
   searchResultMode.value = ''
   try {
-    const siteSource = filterSource.value.startsWith('site:')
+    const details = selectedSources.value.length ? selectedSources.value : undefined
     const useSemantic = semanticSearch.value && !!searchKeyword.value.trim()
     const data = await bookStore.fetchBooks(currentPage.value - 1, pageSize.value, sortBy.value, 'desc', {
       keyword: searchKeyword.value.trim() || undefined,
@@ -1072,8 +1143,9 @@ const loadBooks = async () => {
       categoryId: filterCategoryId.value ? Number(filterCategoryId.value) : undefined,
       includeChildren: Boolean(filterCategoryId.value) && filterIncludeChildren.value,
       tagId: filterTagId.value ? Number(filterTagId.value) : undefined,
-      sourceType: siteSource ? 'CRAWLER' : (filterSource.value || undefined) as Book['sourceType'],
-      sourceSiteName: siteSource ? filterSource.value.slice(5) : undefined,
+      sourceType: filterSource.value || undefined,
+      sourceSiteName: filterSource.value === 'CRAWLER' ? details : undefined,
+      scanDirectoryIds: filterSource.value === 'DIRECTORY_SCAN' ? details : undefined,
     })
     if (sequence !== loadBooksSequence) return
     if (useSemantic) {
@@ -1106,6 +1178,10 @@ const handleFilterChange = (_type: 'format' | 'status' | 'category' | 'tag' | 's
 const resetFilters = () => {
   semanticSearch.value = false
   filterSource.value = ''
+  selectedSources.value = []
+  sourceOptions.value = []
+  sourceRequest++
+  loadingSources.value = false
   searchKeyword.value = ''
   filterFormat.value = ''
   filterStatus.value = ''
@@ -1680,6 +1756,16 @@ onMounted(async () => {
   min-width: 140px;
 }
 
+.source-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  max-width: 520px;
+}
+
+.source-details > .select-input,
 .filter-row > .select-input {
   width: 100%;
   min-width: 0;
