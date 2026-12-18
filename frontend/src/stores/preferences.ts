@@ -25,8 +25,8 @@ export type ScraperTrialViewMode = 'table' | 'card'
 export const CRAWLER_POLLING_INTERVAL_OPTIONS = [1, 3, 5, 10, 30] as const
 export type CrawlerPollingIntervalSeconds = number
 export type DockIconStyle = 'minimal' | 'skeuomorphic' | 'macos26' | 'custom'
-export type DockNavigationKey = 'libraries' | 'recommendations' | 'home' | 'library' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings'
-export type DockNavigationIcon = 'home' | 'library' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
+export type DockNavigationKey = 'libraries' | 'recommendations' | 'home' | 'library' | 'curation' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings'
+export type DockNavigationIcon = 'home' | 'library' | 'curation' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
 export interface DockNavigationItem {
   key: DockNavigationKey
   title: string
@@ -38,15 +38,16 @@ export interface DockNavigationItem {
 export const DEFAULT_DOCK_NAVIGATION_ITEMS: DockNavigationItem[] = [
   { key: 'home', title: '首页', icon: 'home', enabled: true, order: 0 },
   { key: 'library', title: '书库', icon: 'library', enabled: true, order: 1 },
-  { key: 'rewrite', title: '重写', icon: 'rewrite', enabled: true, order: 2 },
-  { key: 'shelf', title: '书架', icon: 'shelf', enabled: true, order: 3 },
-  { key: 'repair', title: '内容修复', icon: 'repair', enabled: true, order: 4 },
-  { key: 'conversion', title: '格式转换', icon: 'conversion', enabled: true, order: 5 },
-  { key: 'crawler', title: '书籍爬虫', icon: 'crawler', enabled: true, order: 6 },
-  { key: 'statistics', title: '阅读统计', icon: 'statistics', enabled: true, order: 7 },
-  { key: 'settings', title: '设置', icon: 'settings', enabled: true, order: 8 },
-  { key: 'recommendations', title: '推荐阅读', icon: 'shelf', enabled: true, order: 9 },
-  { key: 'libraries', title: '图书馆', icon: 'libraries', enabled: true, order: 10 },
+  { key: 'curation', title: '书库整理', icon: 'curation', enabled: true, order: 2 },
+  { key: 'rewrite', title: '重写', icon: 'rewrite', enabled: true, order: 3 },
+  { key: 'shelf', title: '书架', icon: 'shelf', enabled: true, order: 4 },
+  { key: 'repair', title: '内容修复', icon: 'repair', enabled: true, order: 5 },
+  { key: 'conversion', title: '格式转换', icon: 'conversion', enabled: true, order: 6 },
+  { key: 'crawler', title: '书籍爬虫', icon: 'crawler', enabled: true, order: 7 },
+  { key: 'statistics', title: '阅读统计', icon: 'statistics', enabled: true, order: 8 },
+  { key: 'settings', title: '设置', icon: 'settings', enabled: true, order: 9 },
+  { key: 'recommendations', title: '推荐阅读', icon: 'shelf', enabled: true, order: 10 },
+  { key: 'libraries', title: '图书馆', icon: 'libraries', enabled: true, order: 11 },
 ]
 export const LIBRARY_PAGE_SIZE_OPTIONS = [10, 30, 50, 100, 200] as const
 export type LibraryPageSize = (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number]
@@ -277,7 +278,7 @@ const isDockNavigationItems = (value: unknown): value is DockNavigationItem[] =>
         || !DEFAULT_DOCK_NAVIGATION_ITEMS.some(defaultItem => defaultItem.key === item.key)
         || keys.has(item.key)
         || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 30
-        || !['home', 'library', 'libraries', 'rewrite', 'shelf', 'repair', 'conversion', 'crawler', 'statistics', 'settings', 'trashEmpty', 'trashFull'].includes(item.icon)
+        || !['home', 'library', 'curation', 'libraries', 'rewrite', 'shelf', 'repair', 'conversion', 'crawler', 'statistics', 'settings', 'trashEmpty', 'trashFull'].includes(item.icon)
         || typeof item.enabled !== 'boolean'
         || !Number.isInteger(item.order) || item.order < 0 || item.order >= value.length
         || orders.has(item.order)) return false
@@ -285,6 +286,18 @@ const isDockNavigationItems = (value: unknown): value is DockNavigationItem[] =>
     orders.add(item.order)
     return true
   }) && keys.size === DEFAULT_DOCK_NAVIGATION_ITEMS.length
+}
+
+// Preserve customized navigation while the server still returns the previous 11 entries.
+const withCuration = (items: DockNavigationItem[] | null) => {
+  if (!Array.isArray(items) || items.length !== DEFAULT_DOCK_NAVIGATION_ITEMS.length - 1
+      || items.some(item => !item || item.key === 'curation')) return items
+  const ordered = [...items].sort((a, b) => a.order - b.order)
+  const library = ordered.findIndex(item => item.key === 'library')
+  const curation = DEFAULT_DOCK_NAVIGATION_ITEMS.find(item => item.key === 'curation')
+  if (library < 0 || !curation) return items
+  ordered.splice(library + 1, 0, curation)
+  return ordered.map((item, order) => ({ ...item, order }))
 }
 
 const readLocalDockIconStyle = (): DockIconStyle => {
@@ -1180,8 +1193,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
       if (isDockIconStyle(data.dockIconStyle)) setDockIconStyle(data.dockIconStyle, false)
       else missingPreferences.dockIconStyle = dockIconStyle.value
 
-      if (isDockNavigationItems(data.dockNavigationItems)) {
-        setDockNavigationItems(data.dockNavigationItems, false)
+      const navigation = withCuration(data.dockNavigationItems)
+      if (isDockNavigationItems(navigation)) {
+        setDockNavigationItems(navigation, false)
       } else {
         setDockNavigationItems(DEFAULT_DOCK_NAVIGATION_ITEMS, false)
         missingPreferences.dockNavigationItems = dockNavigationItems.value

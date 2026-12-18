@@ -57,6 +57,16 @@
         <path d="M14.5 17h4M26.5 14h6" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".5" />
       </g>
 
+      <g v-else-if="name === 'curation'" :filter="`url(#${gradientPrefix}-shadow)`">
+        <rect x="12" y="8" width="40" height="48" rx="6"
+          :fill="`url(#${gradientPrefix}-paper)`" stroke="#805e32" stroke-width="2" />
+        <rect x="23" y="5" width="18" height="9" rx="3"
+          :fill="`url(#${gradientPrefix}-metal)`" stroke="#805e32" />
+        <path d="M20 24l3 3 6-7 M20 35l3 3 6-7 M20 46l3 3 6-7"
+          fill="none" stroke="#187254" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M34 24h10 M34 35h10 M34 46h10" stroke="#82582e" stroke-width="3" stroke-linecap="round" />
+      </g>
+
       <g v-else-if="name === 'rewrite'" :filter="`url(#${gradientPrefix}-shadow)`">
         <path d="M11 13h36a5 5 0 0 1 5 5v35H16a5 5 0 0 1-5-5Z" :fill="`url(#${gradientPrefix}-paper)`" stroke="#765a2e" stroke-width="1.8" />
         <path d="M17 22h23M17 29h19M17 36h15" stroke="#9e865c" stroke-width="2" stroke-linecap="round" />
@@ -130,10 +140,10 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance } from 'vue'
-import { Collection, Connection, Delete, DeleteFilled, EditPen, Histogram, HomeFilled, Reading, School, Setting, Tools, Switch } from '@element-plus/icons-vue'
+import { Collection, Connection, Delete, DeleteFilled, DocumentChecked, EditPen, Histogram, HomeFilled, Reading, School, Setting, Tools, Switch } from '@element-plus/icons-vue'
 import type { Component } from 'vue'
 
-export type DockIconName = 'home' | 'library' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
+export type DockIconName = 'home' | 'library' | 'curation' | 'libraries' | 'rewrite' | 'shelf' | 'repair' | 'conversion' | 'crawler' | 'statistics' | 'settings' | 'trashEmpty' | 'trashFull'
 export type DockIconStyle = 'minimal' | 'skeuomorphic' | 'macos26' | 'custom'
 
 const props = defineProps<{
@@ -145,6 +155,7 @@ const props = defineProps<{
 const minimalIcons: Record<DockIconName, Component> = {
   home: HomeFilled,
   library: Collection,
+  curation: DocumentChecked,
   libraries: School,
   rewrite: EditPen,
   shelf: Reading,
@@ -213,6 +224,10 @@ const gradientPrefix = computed(() => `dock-${instanceId}-${props.name}`)
 
 .dock-glyph-macos--library {
   background: linear-gradient(145deg, #ff9a75, #ef4f48 56%, #ac1d43);
+}
+
+.dock-glyph-macos--curation {
+  background: linear-gradient(145deg, #67e3ef, #087f9b 58%, #10466d);
 }
 
 .dock-glyph-macos--libraries {

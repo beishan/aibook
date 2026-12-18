@@ -204,6 +204,7 @@ let dockSaving = false
 const menuRoutes: Record<string, string> = {
   home: '/',
   library: '/books',
+  curation: '/curation',
   libraries: '/libraries',
   rewrite: '/rewrite',
   shelf: '/shelf',

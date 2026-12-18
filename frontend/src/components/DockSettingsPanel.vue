@@ -163,6 +163,7 @@ const bookStore = useBookStore()
 const navigationIconItems: Array<{ icon: DockIconName; label: string }> = [
   { icon: 'home', label: '首页' },
   { icon: 'library', label: '书库' },
+  { icon: 'curation', label: '书库整理' },
   { icon: 'libraries', label: '图书馆' },
   { icon: 'rewrite', label: '重写' },
   { icon: 'shelf', label: '书架' },

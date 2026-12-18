@@ -1174,21 +1174,51 @@ class UserServiceTest {
         when(repository.save(user)).thenReturn(user);
         var service = new UserService(repository);
         var legacy = new java.util.ArrayList<>(service.getPreferences("reader").getDockNavigationItems());
-        legacy.removeIf(item -> "recommendations".equals(item.getKey()) || "libraries".equals(item.getKey()));
+        legacy.removeIf(item -> java.util.Set.of("recommendations", "libraries", "curation").contains(item.getKey()));
+        for (int i = 0; i < legacy.size(); i++) legacy.get(i).setOrder(i);
         legacy.get(0).setTitle("我的定制首页");
         legacy.get(0).setEnabled(false);
         user.setDockNavigationSettings(new ObjectMapper().writeValueAsString(legacy));
         var restored = service.getPreferences("reader").getDockNavigationItems();
-        assertEquals(11, restored.size());
+        assertEquals(12, restored.size());
         assertEquals("我的定制首页", restored.get(0).getTitle());
         assertEquals(false, restored.get(0).getEnabled());
-        assertEquals("recommendations", restored.get(9).getKey());
-        assertEquals("libraries", restored.get(10).getKey());
-        assertEquals("libraries", restored.get(10).getIcon());
+        assertEquals("curation", restored.get(2).getKey());
+        assertEquals("recommendations", restored.get(10).getKey());
+        assertEquals("libraries", restored.get(11).getIcon());
         var saved = service.updatePreferences("reader",
                 UserPreferencesDTO.builder().dockNavigationItems(legacy).build());
-        assertEquals(11, saved.getDockNavigationItems().size());
-        assertEquals("libraries", saved.getDockNavigationItems().get(10).getIcon());
+        assertEquals(12, saved.getDockNavigationItems().size());
+        assertEquals("libraries", saved.getDockNavigationItems().get(11).getIcon());
+    }
+
+    @Test
+    void insertsCurationAfterMovedLibraryOnlyOnce() throws Exception {
+        UserRepository repository = mock(UserRepository.class);
+        User user = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(user));
+        when(repository.save(user)).thenReturn(user);
+        var service = new UserService(repository);
+        var old = new java.util.ArrayList<>(service.getPreferences("reader").getDockNavigationItems());
+        old.removeIf(item -> "curation".equals(item.getKey()));
+        old.get(1).setTitle("藏书");
+        old.get(1).setIcon("home");
+        old.get(2).setEnabled(false);
+        java.util.Collections.swap(old, 1, 5);
+        for (int i = 0; i < old.size(); i++) old.get(i).setOrder(i);
+        user.setDockNavigationSettings(new ObjectMapper().writeValueAsString(old));
+        var items = service.getPreferences("reader").getDockNavigationItems();
+        assertEquals(12, items.size());
+        assertEquals(false, items.get(2).getEnabled());
+        assertEquals("藏书", items.get(5).getTitle());
+        assertEquals("home", items.get(5).getIcon());
+        assertEquals("curation", items.get(6).getIcon());
+        assertEquals(true, items.get(6).getEnabled());
+        items.get(6).setEnabled(false);
+        service.updatePreferences("reader", UserPreferencesDTO.builder().dockNavigationItems(items).build());
+        var saved = service.getPreferences("reader").getDockNavigationItems();
+        assertEquals(12, saved.size());
+        assertEquals(false, saved.get(6).getEnabled());
     }
 
 }

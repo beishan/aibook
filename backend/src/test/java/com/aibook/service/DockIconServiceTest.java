@@ -64,6 +64,9 @@ class DockIconServiceTest {
         assertThat(status.icons()).containsExactlyInAnyOrder("library", "libraries");
         assertThat(service.getIcon(user, "libraries").path()).hasBinaryContent(png);
         assertThat(service.delete(user, "libraries").icons()).containsExactly("library");
+        assertThat(service.upload(user, "curation", file).icons()).containsExactlyInAnyOrder("library", "curation");
+        assertThat(service.getIcon(user, "curation").path()).hasBinaryContent(png);
+        assertThat(service.delete(user, "curation").icons()).containsExactly("library");
         assertThat(service.getIcon(user, "library").path()).hasBinaryContent(png);
     }
 

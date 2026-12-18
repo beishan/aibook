@@ -16,6 +16,7 @@ const navigation = [
   { key: 'statistics', title: '统计', icon: 'statistics', enabled: true, order: 7 },
   { key: 'settings', title: '设置', icon: 'settings', enabled: true, order: 8 },
   { key: 'recommendations', title: '推荐阅读', icon: 'shelf', enabled: false, order: 9 },
+  { key: 'libraries', title: '图书馆', icon: 'libraries', enabled: true, order: 10 },
 ]
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
 const browser = await chromium.launch({
@@ -56,14 +57,15 @@ try {
       await dock.waitFor({ state: 'visible' })
       const links = dock.locator('.phone-dock-items > a')
       assert.deepEqual(await links.allTextContents().then(items => items.map(text => text.trim())),
-        ['藏书', '我的首页', '书架', '内容修复', '格式转换', '采集', '统计', '设置'])
+        ['藏书', '书库整理', '我的首页', '书架', '内容修复', '格式转换', '采集', '统计', '设置', '图书馆'])
       assert.equal(await links.nth(0).getAttribute('href'), '/books')
-      assert.equal(await links.nth(1).getAttribute('aria-current'), 'page')
+      assert.equal(await links.nth(1).getAttribute('href'), '/curation')
+      assert.equal(await links.nth(2).getAttribute('aria-current'), 'page')
       await page.waitForFunction(() => {
         const images = [...document.querySelectorAll('.phone-navigation .dock-glyph-custom-image')]
         return images.length === 2 && images.every(img => img.complete && img.naturalWidth > 0)
       })
-      assert.equal(await links.nth(2).locator('.dock-glyph-simple').count(), 1, 'Missing custom icon falls back')
+      assert.equal(await links.nth(1).locator('.dock-glyph-simple').count(), 1, 'Missing custom icon falls back')
       const geometry = await dock.evaluate(element => {
         const rect = element.getBoundingClientRect()
         const scroller = element.querySelector('.phone-dock-items')
