@@ -56,7 +56,19 @@ public class ScanDirectoryController {
         String contentType = body.get("contentType") == null
                 ? null
                 : body.get("contentType").toString();
-        return ResponseEntity.ok(scanDirectoryService.addDirectory(user, path, categoryId, contentType));
+        String alias = body.get("alias") == null ? null : body.get("alias").toString();
+        return ResponseEntity.ok(
+                scanDirectoryService.addDirectory(user, path, categoryId, contentType, alias));
+    }
+
+    @PutMapping("/{id}/alias")
+    public ResponseEntity<ScanDirectory> updateAlias(
+            Authentication authentication, @PathVariable Long id, @RequestBody Map<String, String> body) {
+        if (!body.containsKey("alias")) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(
+                scanDirectoryService.updateAlias(id, body.get("alias"), getUserFromAuth(authentication)));
     }
 
     /**

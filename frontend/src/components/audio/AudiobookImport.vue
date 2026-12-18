@@ -33,7 +33,7 @@
         <select v-model="directoryId" required :disabled="working">
           <option :value="null" disabled>请选择已配置的目录</option>
           <option v-for="directory in directories" :key="directory.id" :value="directory.id">
-            {{ directory.path }}
+            {{ directory.alias ? `${directory.alias}（${directory.path}）` : directory.path }}
           </option>
         </select>
       </label>
@@ -236,7 +236,13 @@ async function saveDirectoryType() {
   const directory = directories.value.find((item) => item.id === directoryId.value)
   if (directory) directory.contentType = data.contentType
 }
-const directories = ref<Array<{ id: number; path: string; contentType?: string }>>([])
+interface AudioDirectory {
+  id: number
+  path: string
+  alias?: string | null
+  contentType?: string
+}
+const directories = ref<AudioDirectory[]>([])
 const history = ref<any[]>([])
 const task = ref<any>(null)
 const candidates = ref<Candidate[]>([])

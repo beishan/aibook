@@ -230,7 +230,13 @@
         <div v-else class="directories-list">
           <div v-for="row in directories" :key="row.id" class="directory-item">
             <div class="directory-info">
-              <div class="directory-path">{{ row.path }}</div>
+              <div class="directory-heading">
+                <strong>{{ row.alias || row.path }}</strong>
+                <button class="btn btn-text" type="button" @click="editDirectoryAlias(row)">
+                  {{ row.alias ? '修改别名' : '设置别名' }}
+                </button>
+              </div>
+              <div v-if="row.alias" class="directory-path">{{ row.path }}</div>
               <div class="directory-meta">
                 <span class="tag" :class="row.enabled ? 'tag-success' : 'tag-info'">
                   {{ row.enabled ? '启用' : '禁用' }}
@@ -290,7 +296,7 @@
               <span class="form-label">定时扫描策略</span>
               <AudioSegmented
                 :model-value="row.contentType || 'EBOOK'"
-                :label="`目录 ${row.path} 的定时扫描策略`"
+                :label="`目录 ${row.alias || row.path} 的定时扫描策略`"
                 :options="scanContentOptions"
                 :aria-busy="row._contentTypeUpdating || undefined"
                 @update:model-value="value => handleContentTypeChange(row, value)"
@@ -710,6 +716,16 @@
             <div class="dialog-body">
               <DirectoryBrowser @select="handleDirectorySelect">
                 <div class="scan-strategy-field">
+                  <label class="form-label" for="new-directory-alias">目录别名（可选）</label>
+                  <input
+                    id="new-directory-alias"
+                    v-model="newDir.alias"
+                    class="input"
+                    maxlength="60"
+                    placeholder="例如：家庭书房，留空显示路径"
+                  />
+                </div>
+                <div class="scan-strategy-field">
                   <label class="form-label">定时扫描策略</label>
                   <AudioSegmented
                     v-model="selectedContentType"
@@ -754,6 +770,35 @@
         </div>
       </Transition>
     </Teleport>
+
+    <el-dialog
+      v-model="aliasDialogVisible"
+      title="扫描目录别名"
+      width="min(440px, 94vw)"
+      append-to-body
+      :show-close="!savingAlias"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!savingAlias"
+    >
+      <div class="directory-path">{{ aliasTarget?.path }}</div>
+      <el-input
+        v-model="aliasDraft"
+        aria-label="目录别名"
+        placeholder="留空恢复显示原路径"
+        maxlength="60"
+        show-word-limit
+        clearable
+        :disabled="savingAlias"
+        @keyup.enter="saveDirectoryAlias"
+      />
+      <p class="field-hint">别名只用于显示，清空后保存可恢复显示原路径。</p>
+      <template #footer>
+        <el-button :disabled="savingAlias" @click="aliasDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingAlias" @click="saveDirectoryAlias">
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
 
     <ScanHistoryDialog
       :visible="showScanHistory"
@@ -1138,7 +1183,12 @@ const scanThreadCountDraft = ref(preferencesStore.scanThreadCount)
 const savingScanSettings = ref(false)
 const scanPollTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
-const newDir = reactive({ path: '' })
+const newDir = reactive({ path: '', alias: '' })
+type AliasTarget = { id: number, path: string, alias?: string | null }
+const aliasTarget = ref<AliasTarget>()
+const aliasDraft = ref('')
+const aliasDialogVisible = ref(false)
+const savingAlias = ref(false)
 const selectedPath = ref('')
 const selectedDefaultCategoryId = ref('')
 const selectedContentType = ref('EBOOK')
@@ -1426,6 +1476,7 @@ const closeAddDialog = () => {
   showAddDialog.value = false
   selectedPath.value = ''
   newDir.path = ''
+  newDir.alias = ''
   selectedDefaultCategoryId.value = ''
   selectedContentType.value = 'EBOOK'
 }
@@ -1445,22 +1496,43 @@ const handleAddDirectory = async () => {
   try {
     await api.post('/api/scan-directories', {
       path: pathToAdd,
+      alias: newDir.alias.trim(),
       contentType: selectedContentType.value,
       defaultCategoryId: selectedDefaultCategoryId.value
         ? Number(selectedDefaultCategoryId.value)
         : null,
     })
     message.success('添加成功')
-    newDir.path = ''
-    selectedPath.value = ''
-    selectedDefaultCategoryId.value = ''
-    selectedContentType.value = 'EBOOK'
-    showAddDialog.value = false
+    closeAddDialog()
     await loadDirectories()
   } catch (error: any) {
     message.error(error.response?.data?.message || '添加失败')
   } finally {
     adding.value = false
+  }
+}
+
+function editDirectoryAlias(row: AliasTarget) {
+  aliasTarget.value = row
+  aliasDraft.value = row.alias || ''
+  aliasDialogVisible.value = true
+}
+
+async function saveDirectoryAlias() {
+  const row = aliasTarget.value
+  if (!row || savingAlias.value) return
+  savingAlias.value = true
+  try {
+    const { data } = await api.put<AliasTarget>(`/api/scan-directories/${row.id}/alias`, {
+      alias: aliasDraft.value.trim(),
+    })
+    row.alias = data.alias ?? null
+    aliasDialogVisible.value = false
+    message.success(row.alias ? '目录别名已保存' : '已恢复显示原路径')
+  } catch (error: any) {
+    message.error(error.response?.data?.message || '保存目录别名失败')
+  } finally {
+    savingAlias.value = false
   }
 }
 
@@ -1543,7 +1615,8 @@ const handleLibraryVisibility = async (row: any) => {
 }
 
 const handleRemove = async (row: any) => {
-  const result = await confirm(`确定要删除目录 ${row.path} 吗？`)
+  const name = row.alias ? `${row.alias}（${row.path}）` : row.path
+  const result = await confirm(`确定要删除目录 ${name} 吗？`)
   if (result) {
     try {
       stopScanPolling(row.id)
@@ -1934,9 +2007,22 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.directory-path {
-  font-weight: 500;
+.directory-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
+}
+
+.directory-heading .btn {
+  padding: 6px;
+}
+
+.directory-path {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
   margin-bottom: var(--spacing-sm);
   word-break: break-all;
 }

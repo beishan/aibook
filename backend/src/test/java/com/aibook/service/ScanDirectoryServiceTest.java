@@ -32,15 +32,41 @@ class ScanDirectoryServiceTest {
                 mock(BookScanSourceRepository.class),
                 mock(OperationLogService.class));
 
-        assertThat(service.addDirectory(user, "/audio", null, "AUDIO").getContentType())
-                .isEqualTo("AUDIO");
-        assertThat(service.addDirectory(user, "/mixed", null, "MIXED").getContentType())
+        ScanDirectory audio = service.addDirectory(user, "/audio", null, "AUDIO", " 听书 ");
+        assertThat(audio.getContentType()).isEqualTo("AUDIO");
+        assertThat(audio.getAlias()).isEqualTo("听书");
+        assertThat(audio.displayWithPath()).isEqualTo("听书（/audio）");
+        assertThat(service.addDirectory(user, "/mixed", null, "MIXED", null).getContentType())
                 .isEqualTo("MIXED");
-        assertThat(service.addDirectory(user, "/books", null, null).getContentType())
+        assertThat(service.addDirectory(user, "/books", null, null, null).getContentType())
                 .isEqualTo("EBOOK");
-        assertThatThrownBy(() -> service.addDirectory(user, "/invalid", null, "INVALID"))
+        assertThatThrownBy(() -> service.addDirectory(user, "/invalid", null, "INVALID", null))
                 .isInstanceOf(IllegalArgumentException.class);
         verify(repository, never()).existsByUserAndPath(user, "/invalid");
+    }
+
+    @Test
+    void changesOnlyTheOwnedDirectoryAliasAndAllowsClearingIt() {
+        User user = User.builder().id(1L).build();
+        ScanDirectory directory = ScanDirectory.builder().id(2L).user(user).path("/books").build();
+        var repository = mock(ScanDirectoryRepository.class);
+        when(repository.findByIdAndUser(2L, user)).thenReturn(Optional.of(directory));
+        when(repository.save(directory)).thenReturn(directory);
+        var service = new ScanDirectoryService(repository, mock(FileScannerService.class),
+                mock(CategoryService.class), mock(BookScanSourceRepository.class),
+                mock(OperationLogService.class));
+
+        assertThat(service.updateAlias(2L, " 书房 ", user).getAlias()).isEqualTo("书房");
+        assertThatThrownBy(() -> service.updateAlias(2L, "书".repeat(61), user))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.updateAlias(2L, "换\n行", user))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.updateAlias(2L, "新名称", User.builder().id(9L).build()))
+                .isInstanceOf(com.aibook.exception.ResourceNotFoundException.class);
+        assertThat(directory.getAlias()).isEqualTo("书房");
+        assertThat(service.updateAlias(2L, "  ", user).getAlias()).isNull();
+        assertThat(directory.displayWithPath()).isEqualTo("/books");
+        assertThat(directory.getPath()).isEqualTo("/books");
     }
 
     @Test

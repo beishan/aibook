@@ -33,6 +33,14 @@ public class ScanDirectory {
     @Column(nullable = false)
     private String path;
 
+    /** 仅用于展示。扫描和文件定位始终使用 path。 */
+    @Column(name = "directory_alias", length = 60)
+    private String alias;
+
+    public String displayWithPath() {
+        return alias == null || alias.isBlank() ? path : alias + "（" + path + "）";
+    }
+
     /**
      * 是否启用
      */

@@ -18,7 +18,7 @@ const context = vm.createContext({
       return { data: [
         { id: 3, path: '/books' },
         { id: 4, path: '/hidden', libraryVisible: false },
-        { id: 5, path: '/other' },
+        { id: 5, path: '/other', alias: '家庭书房' },
       ] }
     },
   },
@@ -69,7 +69,11 @@ assert.equal(run('sourceOptions.value[0].label'), '/books')
 run('selectAllSources()')
 assert.deepEqual([...filters().scanDirectoryIds], ['3', '5'])
 run("setSourceDetails(['5']); handleSemanticSearch()")
-assert.equal(run('sourceSummary.value'), '/other')
+assert.equal(run('sourceSummary.value'), '家庭书房')
+for (const query of ['书房', '/OTHER']) {
+  run(`sourceSearch.value = '${query}'`)
+  assert.equal(run('visibleSourceOptions.value[0].value'), '5')
+}
 assert.deepEqual([...filters().scanDirectoryIds], ['5'])
 assert.equal(filters().semantic, true)
 run('setSourceDetails([])')

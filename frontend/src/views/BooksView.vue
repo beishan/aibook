@@ -224,7 +224,7 @@
                 <label
                   v-for="option in visibleSourceOptions"
                   :key="option.value"
-                  :title="option.label"
+                  :title="option.path || option.label"
                 >
                   <input
                     v-model="selectedSources"
@@ -232,7 +232,10 @@
                     :value="option.value"
                     @change="handleFilterChange('source')"
                   />
-                  {{ option.label }}
+                  <span>
+                    {{ option.label }}
+                    <small v-if="option.path" class="source-path">{{ option.path }}</small>
+                  </span>
                 </label>
               </div>
             </div>
@@ -912,14 +915,16 @@ const sourceRoots = ref<HTMLElement>()
 const sourceSearchInput = ref<HTMLInputElement>()
 const sourceSearch = ref('')
 const selectedSources = ref<string[]>([])
-const sourceOptions = ref<{ value: string, label: string }[]>([])
+const sourceOptions = ref<{ value: string, label: string, path?: string }[]>([])
 const loadingSources = ref(false)
 const sourceLoadFailed = ref(false)
 let sourceRequest = 0
 
 const visibleSourceOptions = computed(() => {
   const query = sourceSearch.value.trim().toLowerCase()
-  return sourceOptions.value.filter(item => item.label.toLowerCase().includes(query))
+  return sourceOptions.value.filter(item =>
+    item.label.toLowerCase().includes(query) || item.path?.toLowerCase().includes(query)
+  )
 })
 
 const sourceSummary = computed(() => {
@@ -982,12 +987,16 @@ async function loadSourceOptions() {
       if (request !== sourceRequest) return
       sourceOptions.value = data.map(site => ({ value: site, label: site }))
     } else {
-      type Directory = { id: number, path: string, libraryVisible?: boolean }
+      type Directory = { id: number, path: string, alias?: string | null, libraryVisible?: boolean }
       const { data } = await api.get<Directory[]>('/api/scan-directories')
       if (request !== sourceRequest) return
       sourceOptions.value = data
         .filter(directory => directory.libraryVisible !== false)
-        .map(directory => ({ value: String(directory.id), label: directory.path }))
+        .map(directory => ({
+          value: String(directory.id),
+          label: directory.alias || directory.path,
+          path: directory.alias ? directory.path : undefined,
+        }))
     }
   } catch {
     if (request === sourceRequest) sourceLoadFailed.value = true
@@ -1986,6 +1995,12 @@ onMounted(async () => {
 
 .source-list label {
   overflow-wrap: anywhere;
+}
+
+.source-path {
+  display: block;
+  margin-top: 2px;
+  color: var(--el-text-color-secondary);
 }
 
 .source-list input {

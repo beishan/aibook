@@ -19,9 +19,12 @@
         <el-option
           v-for="directory in directories"
           :key="directory.id"
-          :label="directory.path"
+          :label="directory.alias || directory.path"
+          :title="directory.path"
           :value="directory.id"
-        />
+        >
+          {{ directory.alias ? `${directory.alias}（${directory.path}）` : directory.path }}
+        </el-option>
       </el-select>
       <el-select
         v-model="status"
@@ -62,7 +65,11 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="扫描目录" min-width="245" show-overflow-tooltip prop="directoryPath" />
+      <el-table-column label="扫描目录" min-width="245" show-overflow-tooltip>
+        <template #default="{ row }">
+          {{ directoryAliases.get(row.directoryId) || row.directoryPath }}
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="102">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)" effect="light">
@@ -105,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import api from '@/utils/api'
 import { message } from '@/utils/message'
@@ -114,6 +121,7 @@ import { formatChinaDateTime as formatDateTimeInChina } from '@/utils/dateTime'
 interface ScanDirectoryOption {
   id: number
   path: string
+  alias?: string | null
 }
 
 interface ScanRecord {
@@ -135,10 +143,14 @@ interface ScanRecord {
   errorDetails?: string
 }
 
-defineProps<{
+const props = defineProps<{
   visible: boolean
   directories: ScanDirectoryOption[]
 }>()
+
+const directoryAliases = computed(() => new Map(
+  props.directories.map(directory => [directory.id, directory.alias])
+))
 
 const emit = defineEmits<{ close: [] }>()
 const records = ref<ScanRecord[]>([])

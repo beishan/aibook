@@ -76,7 +76,7 @@ public class ScanDirectoryService {
      */
     @Transactional
     public ScanDirectory addDirectory(
-            User user, String path, Long defaultCategoryId, String contentType) {
+            User user, String path, Long defaultCategoryId, String contentType, String alias) {
         String selectedContentType = contentType == null ? "EBOOK" : contentType;
         validateContentType(selectedContentType);
         if (path == null || path.isBlank()) {
@@ -100,6 +100,7 @@ public class ScanDirectoryService {
 
         ScanDirectory directory = ScanDirectory.builder()
                 .path(path)
+                .alias(normalizeAlias(alias))
                 .contentType(selectedContentType)
                 .enabled(exists)
                 .defaultCategory(defaultCategoryId == null
@@ -184,6 +185,25 @@ public class ScanDirectoryService {
         return applyCurrentBookCount(scanDirectoryRepository.save(dir), user);
     }
 
+    @Transactional
+    public ScanDirectory updateAlias(Long id, String alias, User user) {
+        ScanDirectory directory = scanDirectoryRepository.findByIdAndUser(id, user)
+                .orElseThrow(() -> new ResourceNotFoundException("扫描目录", id));
+        directory.setAlias(normalizeAlias(alias));
+        return scanDirectoryRepository.save(directory);
+    }
+
+    private String normalizeAlias(String alias) {
+        if (alias == null || alias.isBlank()) {
+            return null;
+        }
+        String name = alias.strip();
+        if (name.length() > 60 || name.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("目录别名必须为单行文本，最多 60 个字符");
+        }
+        return name;
+    }
+
     /** 更新目录在书库中的展示状态；重复提交同一状态不产生额外副作用。 */
     @Transactional
     public ScanDirectory updateLibraryVisibility(Long id, boolean visible, User user) {
@@ -199,7 +219,7 @@ public class ScanDirectoryService {
                 OperationLog.Action.UPDATE_SCAN_DIRECTORY_VISIBILITY,
                 null,
                 (visible ? "书库显示" : "书库隐藏") + "扫描目录",
-                dir.getPath());
+                dir.displayWithPath());
         return applyCurrentBookCount(saved, user);
     }
 
