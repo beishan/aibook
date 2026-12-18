@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -243,7 +244,11 @@ fun CloudStoreScreen(
     val floatingTabs = remember(tabs) { tabs.map { FloatingNavigationItem(it) } }
     val floatingHeader: (@Composable (GraphicsLayer, State<Offset>, State<Offset>) -> Unit)? = if (showTabs) {
         { pageLayer, pagePosition, screenOffset ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 FloatingGlassNavigation(
                     items = floatingTabs,
                     selectedIndex = tab,
@@ -253,7 +258,7 @@ fun CloudStoreScreen(
                         tab = it
                         filterOpen = false
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false).widthIn(max = 240.dp),
                     compact = true
                 )
                 if (tab == 0 && libraryId == null) {
@@ -619,7 +624,7 @@ private fun FloatingCloudStoreList(
         )
         if (floatingHeader != null && headerVisible) {
             Box(
-                Modifier.offset {
+                Modifier.align(Alignment.TopStart).offset {
                     val layout = state.layoutInfo
                     val header = layout.visibleItemsInfo.firstOrNull { it.key == CLOUD_TABS_KEY }
                     val offset = (header?.offset ?: 0).coerceAtLeast(0) - layout.viewportStartOffset
