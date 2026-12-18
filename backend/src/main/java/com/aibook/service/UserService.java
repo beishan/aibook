@@ -558,8 +558,10 @@ public class UserService implements UserDetailsService {
             if (order < 0 || order >= items.size() || !positions.add(order)) {
                 throw new IllegalArgumentException("Dock 导航顺序无效");
             }
-            normalized.add(new DockNavigationItemDTO(item.getKey(), title.strip(), item.getIcon(),
-                    item.getEnabled() == null || item.getEnabled(), order));
+            var entry = new DockNavigationItemDTO(item.getKey(), title.strip(), item.getIcon(),
+                    item.getEnabled() == null || item.getEnabled(), order);
+            entry.setIconExplicit(item.isIconExplicit());
+            normalized.add(entry);
         }
         if (!keys.equals(DOCK_NAV_KEYS)) throw new IllegalArgumentException("Dock 导航项目不完整");
         normalized.sort(Comparator.comparing(DockNavigationItemDTO::getOrder));

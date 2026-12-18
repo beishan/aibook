@@ -107,7 +107,12 @@ const menuRoutes: Record<string, string> = {
 }
 const allItems = computed(() => [...preferencesStore.dockNavigationItems]
   .sort((a, b) => a.order - b.order)
-  .map(item => ({ path: menuRoutes[item.key], icon: item.icon, title: item.title, enabled: item.enabled })))
+  .map(item => ({
+    path: menuRoutes[item.key],
+    icon: dockIconStore.navigationIcon(item),
+    title: item.title,
+    enabled: item.enabled,
+  })))
 const primaryItems = computed(() => allItems.value.filter(item => item.enabled))
 const dockStyle = computed(() => ({
   '--phone-dock-icon-size': `${Math.min(44, preferencesStore.dockSize)}px`,

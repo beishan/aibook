@@ -219,7 +219,11 @@ const menuRoutes: Record<string, string> = {
 const menuItems = computed(() => (dragDraft.value ?? preferencesStore.dockNavigationItems)
   .filter(item => item.enabled)
   .sort((a, b) => a.order - b.order)
-  .map(item => ({ path: menuRoutes[item.key], icon: item.icon as DockIconName, title: item.title })))
+  .map(item => ({
+    path: menuRoutes[item.key],
+    icon: dockIconStore.navigationIcon(item),
+    title: item.title,
+  })))
 
 const draggingItem = computed(() => menuItems.value.find(item => item.path === draggingPath.value))
 const dragGhostStyle = computed(() => ({

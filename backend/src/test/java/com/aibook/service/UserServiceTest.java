@@ -1193,6 +1193,32 @@ class UserServiceTest {
     }
 
     @Test
+    void remembersExplicitLibraryIconSelectionAcrossNavigationSaves() throws Exception {
+        UserRepository repository = mock(UserRepository.class);
+        User user = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(user));
+        when(repository.save(user)).thenReturn(user);
+        var service = new UserService(repository);
+        var mapper = new ObjectMapper();
+        var legacy = mapper.valueToTree(service.getPreferences("reader").getDockNavigationItems());
+        for (var item : legacy) {
+            var node = (com.fasterxml.jackson.databind.node.ObjectNode) item;
+            node.remove("iconExplicit");
+            if ("libraries".equals(node.path("key").asText())) node.put("icon", "library");
+        }
+        user.setDockNavigationSettings(legacy.toString());
+        var items = service.getPreferences("reader").getDockNavigationItems();
+        var library = items.stream().filter(i -> "libraries".equals(i.getKey())).findFirst().orElseThrow();
+        assertEquals(false, library.isIconExplicit());
+        library.setIconExplicit(true);
+        service.updatePreferences("reader", UserPreferencesDTO.builder().dockNavigationItems(items).build());
+        var saved = service.getPreferences("reader").getDockNavigationItems().stream()
+                .filter(i -> "libraries".equals(i.getKey())).findFirst().orElseThrow();
+        assertEquals("library", saved.getIcon());
+        assertEquals(true, saved.isIconExplicit());
+    }
+
+    @Test
     void insertsCurationAfterMovedLibraryOnlyOnce() throws Exception {
         UserRepository repository = mock(UserRepository.class);
         User user = User.builder().username("reader").build();

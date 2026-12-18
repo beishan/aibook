@@ -31,6 +31,7 @@ export interface DockNavigationItem {
   key: DockNavigationKey
   title: string
   icon: DockNavigationIcon
+  iconExplicit?: boolean
   enabled: boolean
   order: number
 }

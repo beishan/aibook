@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import api from '@/utils/api'
 import type { DockIconName } from '@/components/DockIcon.vue'
+import type { DockNavigationItem } from '@/stores/preferences'
 import {
   deleteCachedDockIcon,
   readCachedDockIcons,
@@ -42,6 +43,14 @@ const emptyIconUrls = (): Record<CustomDockIconName, string> => ({
 
 export const useDockIconStore = defineStore('dockIcons', () => {
   const iconUrls = reactive<Record<CustomDockIconName, string>>(emptyIconUrls())
+
+  function navigationIcon(item: DockNavigationItem): DockIconName {
+    // 图书馆早期与书库共用图标。独立图片加载后切换，保留用户主动指定的映射。
+    if (item.key === 'libraries' && item.icon === 'library' && !item.iconExplicit && iconUrls.libraries) {
+      return 'libraries'
+    }
+    return item.icon
+  }
   const uploading = reactive<Record<CustomDockIconName, boolean>>({
     home: false,
     library: false,
@@ -172,5 +181,5 @@ export const useDockIconStore = defineStore('dockIcons', () => {
     hydrationPromise = null
   }
 
-  return { iconUrls, uploading, loading, restoreCached, hydrate, upload, remove, reset }
+  return { iconUrls, navigationIcon, uploading, loading, restoreCached, hydrate, upload, remove, reset }
 })

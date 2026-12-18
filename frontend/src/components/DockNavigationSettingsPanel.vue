@@ -20,9 +20,9 @@
         >⠿</button>
         <DockIcon
           class="dock-navigation-preview"
-          :name="item.icon"
+          :name="dockIconStore.navigationIcon(item)"
           :variant="preferencesStore.dockIconStyle"
-          :custom-src="dockIconStore.iconUrls[item.icon]"
+          :custom-src="dockIconStore.iconUrls[dockIconStore.navigationIcon(item)]"
           aria-hidden="true"
         />
         <el-input
@@ -30,7 +30,11 @@
           maxlength="30"
           :aria-label="`${item.title}显示名称`"
         />
-        <el-select v-model="item.icon" aria-label="导航图标">
+        <el-select
+          :model-value="dockIconStore.navigationIcon(item)"
+          aria-label="导航图标"
+          @update:model-value="selectIcon(item, $event)"
+        >
           <el-option
             v-for="option in iconOptions"
             :key="option.value"
@@ -80,6 +84,11 @@ const iconOptions: Array<{ value: DockNavigationIcon; label: string }> = [
 watch(() => preferencesStore.dockNavigationItems, value => {
   draft.value = value.map(item => ({ ...item }))
 }, { deep: true, immediate: true })
+
+function selectIcon(item: DockNavigationItem, icon: DockNavigationIcon) {
+  item.icon = icon
+  item.iconExplicit = true
+}
 
 const moveItem = (index: number, direction: -1 | 1) => {
   const destination = index + direction

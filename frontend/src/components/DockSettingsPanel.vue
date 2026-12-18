@@ -21,7 +21,7 @@
         <div class="dock-preview" :style="previewStyle">
           <div
             v-for="(item, index) in previewItems"
-            :key="item.label"
+            :key="item.key"
             class="dock-preview-item"
             :class="{
               active: index === 1,
@@ -178,11 +178,13 @@ const customIconItems: Array<{ icon: DockIconName; label: string }> = [
   { icon: 'trashEmpty', label: '回收站（空）' },
   { icon: 'trashFull', label: '回收站（非空）' },
 ]
-const previewItems = computed<Array<{ icon: DockIconName; label: string }>>(() => [
-  ...navigationIconItems,
+const previewItems = computed<Array<{ key: string; icon: DockIconName }>>(() => [
+  ...preferencesStore.dockNavigationItems
+    .filter(item => item.enabled)
+    .map(item => ({ key: item.key, icon: dockIconStore.navigationIcon(item) })),
   {
+    key: 'trash',
     icon: bookStore.trashCount > 0 ? 'trashFull' : 'trashEmpty',
-    label: '回收站',
   },
 ])
 
