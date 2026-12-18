@@ -7,15 +7,16 @@ import kotlin.test.assertEquals
 class ShelfBookSorterTest {
 
     @Test
-    fun favoriteFirstKeepsFavoritesBeforeOtherBooks() {
+    fun recentReadingPlacesReadBooksAheadOfNewerUnreadImports() {
         val books = listOf(
-            book("b", "普通书", favorite = false),
-            book("a", "收藏书", favorite = true)
+            book("c", "新加入"),
+            book("b", "前次阅读", lastReadAt = Instant.ofEpochMilli(10)),
+            book("a", "最近阅读", lastReadAt = Instant.ofEpochMilli(20))
         )
 
-        val sorted = ShelfBookSorter.sort(books, ShelfSortOption.FAVORITE_FIRST)
+        val sorted = ShelfBookSorter.sort(books, ShelfSortOption.RECENT_READ)
 
-        assertEquals(listOf("收藏书", "普通书"), sorted.map { it.title })
+        assertEquals(listOf("最近阅读", "前次阅读", "新加入"), sorted.map { it.title })
     }
 
     @Test
@@ -33,14 +34,14 @@ class ShelfBookSorterTest {
     private fun book(
         id: String,
         title: String,
-        favorite: Boolean = false
+        lastReadAt: Instant? = null
     ): LocalBook {
         return LocalBook(
             id = id,
             title = title,
             format = BookFormat.EPUB,
             uri = "/tmp/$id.epub",
-            favorite = favorite,
+            lastReadAt = lastReadAt,
             importedAt = Instant.ofEpochMilli(id.first().code.toLong())
         )
     }

@@ -11,10 +11,15 @@ import com.aibook.model.entity.OperationLog;
 import com.aibook.model.entity.ShelfGroup;
 import com.aibook.model.entity.User;
 import com.aibook.repository.BookRepository;
+import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.ShelfGroupRepository;
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,10 +38,22 @@ public class ShelfService {
     private final BookRepository bookRepository;
     private final BookService bookService;
     private final OperationLogService operationLogService;
+    private final ReadingProgressRepository readingProgressRepository;
 
     @Transactional(readOnly = true)
     public ShelfOverviewDTO getShelf(User user) {
         List<Book> books = bookRepository.findShelfBooks(user);
+        Map<Long, Instant> lastReadAtByBookId = new HashMap<>();
+        if (!books.isEmpty()) {
+            readingProgressRepository.findByUserAndBookIdIn(user, books.stream().map(Book::getId).toList())
+                    .forEach(progress -> {
+                        if (progress.getLastReadAt() != null) {
+                            Instant lastReadAt = progress.getLastReadAt().atZone(ZoneId.systemDefault()).toInstant();
+                            lastReadAtByBookId.merge(progress.getBook().getId(), lastReadAt,
+                                    (first, second) -> first.isAfter(second) ? first : second);
+                        }
+                    });
+        }
         List<ShelfGroupDTO> groups = shelfGroupRepository
                 .findByUserOrderBySortOrderAscCreatedAtAsc(user).stream()
                 .map(group -> toDTO(group, books.stream()
@@ -52,6 +69,7 @@ public class ShelfService {
                 .ungroupedBooks(ungrouped)
                 .groups(groups)
                 .totalBooks(books.size())
+                .lastReadAtByBookId(lastReadAtByBookId)
                 .build();
     }
 

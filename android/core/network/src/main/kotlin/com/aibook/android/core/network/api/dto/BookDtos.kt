@@ -69,7 +69,8 @@ data class ProcessedContentResponse(
 data class ShelfOverviewDTO(
     val ungroupedBooks: List<BookDTO> = emptyList(),
     val groups: List<ShelfGroupDTO> = emptyList(),
-    val totalBooks: Int = 0
+    val totalBooks: Int = 0,
+    val lastReadAtByBookId: Map<Long, String> = emptyMap()
 )
 
 @Serializable

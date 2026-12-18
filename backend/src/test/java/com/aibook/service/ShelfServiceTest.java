@@ -11,11 +11,14 @@ import com.aibook.dto.ShelfBookOrderRequest;
 import com.aibook.dto.ShelfOverviewDTO;
 import com.aibook.model.entity.Book;
 import com.aibook.model.entity.OperationLog;
+import com.aibook.model.entity.ReadingProgress;
 import com.aibook.model.entity.ShelfGroup;
 import com.aibook.model.entity.User;
 import com.aibook.repository.BookRepository;
+import com.aibook.repository.ReadingProgressRepository;
 import com.aibook.repository.ShelfGroupRepository;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +31,7 @@ class ShelfServiceTest {
     private BookRepository bookRepository;
     private BookService bookService;
     private OperationLogService operationLogService;
+    private ReadingProgressRepository readingProgressRepository;
     private ShelfService service;
     private User user;
 
@@ -37,7 +41,9 @@ class ShelfServiceTest {
         bookRepository = mock(BookRepository.class);
         bookService = mock(BookService.class);
         operationLogService = mock(OperationLogService.class);
-        service = new ShelfService(groupRepository, bookRepository, bookService, operationLogService);
+        readingProgressRepository = mock(ReadingProgressRepository.class);
+        service = new ShelfService(groupRepository, bookRepository, bookService, operationLogService,
+                readingProgressRepository);
         user = User.builder().id(1L).username("reader").build();
     }
 
@@ -90,10 +96,15 @@ class ShelfServiceTest {
         when(bookRepository.findShelfBooks(user)).thenReturn(List.of(ungrouped, grouped));
         when(bookService.convertToDTO(ungrouped)).thenReturn(BookDTO.builder().id(1L).build());
         when(bookService.convertToDTO(grouped)).thenReturn(BookDTO.builder().id(2L).build());
+        LocalDateTime lastReadAt = LocalDateTime.of(2026, 12, 18, 14, 0);
+        when(readingProgressRepository.findByUserAndBookIdIn(user, List.of(1L, 2L)))
+                .thenReturn(List.of(ReadingProgress.builder().book(grouped).lastReadAt(lastReadAt).build()));
 
         ShelfOverviewDTO result = service.getShelf(user);
 
         assertThat(result.getTotalBooks()).isEqualTo(2);
+        assertThat(result.getLastReadAtByBookId()).hasSize(1)
+                .containsEntry(2L, lastReadAt.atZone(ZoneId.systemDefault()).toInstant());
         assertThat(result.getUngroupedBooks()).extracting(BookDTO::getId).containsExactly(1L);
         assertThat(result.getGroups()).hasSize(1);
         assertThat(result.getGroups().getFirst().getBooks())

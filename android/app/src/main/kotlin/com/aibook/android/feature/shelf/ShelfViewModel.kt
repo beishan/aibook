@@ -56,6 +56,7 @@ data class ShelfUiState(
     val filteredBooks: List<LocalBook>
         get() {
             val downloadedRemoteIds = books.mapNotNull { it.remoteBookId }.toSet()
+            val remoteReadTimes = remoteBooks.associate { it.remoteBookId to it.lastReadAt }
             val matchingRemote = when (folderSelection) {
                 ShelfFolderSelection.All -> remoteBooks
                 ShelfFolderSelection.Favorites -> remoteBooks.filter { it.favorite }
@@ -64,11 +65,22 @@ data class ShelfUiState(
             }.filter { it.remoteBookId !in downloadedRemoteIds }.filter {
                 query.isBlank() || it.title.contains(query, true) || it.author?.contains(query, true) == true
             }
-            val eligiblePinned = ShelfFolderCatalog.filterBooks(books, folderSelection).filter {
-                it.shelfPinKey() in pinnedKeys &&
+            val promotedLocalBooks = ShelfFolderCatalog.filterBooks(books, folderSelection).filter {
+                val remoteReadAt = remoteReadTimes[it.remoteBookId]
+                val recentlyReadOnServer = sortOption == ShelfSortOption.RECENT_READ &&
+                    compareValues(remoteReadAt, it.lastReadAt) > 0
+                (it.shelfPinKey() in pinnedKeys || recentlyReadOnServer) &&
                     (query.isBlank() || it.title.contains(query, true) || it.author?.contains(query, true) == true)
             }
-            return orderPinned(ShelfBookSorter.sort((visibleBooks + eligiblePinned + matchingRemote).distinctBy { it.id }, sortOption))
+            val combinedBooks = (visibleBooks + promotedLocalBooks + matchingRemote).distinctBy { it.id }.map { book ->
+                val remoteReadAt = remoteReadTimes[book.remoteBookId]
+                if (compareValues(remoteReadAt, book.lastReadAt) > 0) {
+                    book.copy(lastReadAt = remoteReadAt)
+                } else {
+                    book
+                }
+            }
+            return orderPinned(ShelfBookSorter.sort(combinedBooks, sortOption))
 
         }
 
@@ -443,6 +455,9 @@ class ShelfViewModel(
                             source = "SERVER",
                             remoteBookId = remoteId,
                             importedAt = Instant.EPOCH,
+                            lastReadAt = shelf.lastReadAtByBookId[remoteId]?.let { value ->
+                                runCatching { Instant.parse(value) }.getOrNull()
+                            },
                             category = book.categoryName?.takeIf(String::isNotBlank) ?: book.categoryPath,
                             remoteFormat = book.format?.takeIf(String::isNotBlank)
                         )

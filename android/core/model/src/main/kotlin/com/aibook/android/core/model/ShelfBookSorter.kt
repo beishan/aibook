@@ -12,7 +12,8 @@ object ShelfBookSorter {
     fun sort(books: List<LocalBook>, option: ShelfSortOption): List<LocalBook> {
         return when (option) {
             ShelfSortOption.RECENT_READ -> books.sortedWith(
-                compareByDescending<LocalBook> { it.lastReadAt ?: it.importedAt }
+                compareByDescending<LocalBook> { it.lastReadAt }
+                    .thenByDescending { it.importedAt }
                     .thenBy { it.title.lowercase() }
             )
             ShelfSortOption.IMPORTED_AT -> books.sortedWith(
