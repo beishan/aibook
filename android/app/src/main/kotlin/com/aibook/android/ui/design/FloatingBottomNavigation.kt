@@ -121,7 +121,7 @@ internal fun FloatingBottomNavigation(
     Box(
         modifier = Modifier.fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -154,7 +154,7 @@ internal fun FloatingBottomNavigation(
                 }
                 .border(1.dp, rim, CircleShape)
                 .padding(4.dp)
-                .height(54.dp)
+                .height(49.dp)
                 .selectableGroup()
         ) {
             val slot = maxWidth / items.size
