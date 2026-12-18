@@ -84,11 +84,11 @@ internal val LocalFloatingBarContentPadding = staticCompositionLocalOf { Padding
 
 internal data class FloatingNavigationItem(val label: String, val icon: ImageVector? = null)
 
-private val floatingNavigationItemHeight = 49.dp
-private val floatingNavigationInnerPadding = 4.dp
-private val floatingNavigationOuterPadding = 7.dp
-internal val floatingNavigationHeight =
-    floatingNavigationItemHeight + floatingNavigationInnerPadding * 2 + floatingNavigationOuterPadding * 2
+private val compactNavigationItemHeight = 48.dp
+private val compactNavigationInnerPadding = 2.dp
+private val compactNavigationOuterPadding = 2.dp
+internal val compactFloatingNavigationHeight =
+    compactNavigationItemHeight + compactNavigationInnerPadding * 2 + compactNavigationOuterPadding * 2
 
 @Composable
 internal fun FloatingBottomNavigation(
@@ -117,11 +117,15 @@ internal fun FloatingGlassNavigation(
     pageLayer: GraphicsLayer,
     pagePosition: State<Offset>,
     onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val light = colors.surface.luminance() > 0.5f
+    val itemHeight = if (compact) compactNavigationItemHeight else 49.dp
+    val innerPadding = if (compact) compactNavigationInnerPadding else 4.dp
+    val outerPadding = if (compact) compactNavigationOuterPadding else 7.dp
     val highlight = Color.White.copy(alpha = if (light) 0.92f else 0.20f)
     val rim = Brush.verticalGradient(
         listOf(highlight, colors.outline.copy(alpha = if (light) 0.25f else 0.40f))
@@ -135,9 +139,10 @@ internal fun FloatingGlassNavigation(
     )
     val lens = Brush.verticalGradient(
         listOf(
-            lerp(colors.primaryContainer, Color.White, if (light) 0.55f else 0.14f).copy(alpha = 0.76f),
-            colors.primaryContainer.copy(alpha = 0.45f),
-            colors.primaryContainer.copy(alpha = 0.70f)
+            lerp(colors.primaryContainer, Color.White, if (light) 0.55f else 0.14f)
+                .copy(alpha = if (compact) 0.90f else 0.76f),
+            colors.primaryContainer.copy(alpha = if (compact) 0.84f else 0.45f),
+            colors.primaryContainer.copy(alpha = if (compact) 0.92f else 0.70f)
         )
     )
     val select by rememberUpdatedState(onSelected)
@@ -147,7 +152,7 @@ internal fun FloatingGlassNavigation(
 
     Box(
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = floatingNavigationOuterPadding),
+            .padding(horizontal = 12.dp, vertical = outerPadding),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -174,13 +179,14 @@ internal fun FloatingGlassNavigation(
                             }
                         }
                         drawLayer(backdrop)
+                        if (compact) drawRect(colors.surface.copy(alpha = 0.62f))
                         drawRect(glass)
                         drawContent()
                     }
                 }
                 .border(1.dp, rim, CircleShape)
-                .padding(floatingNavigationInnerPadding)
-                .height(floatingNavigationItemHeight)
+                .padding(innerPadding)
+                .height(itemHeight)
                 .selectableGroup()
         ) {
             val slot = maxWidth / items.size
@@ -225,9 +231,14 @@ internal fun FloatingGlassNavigation(
                             .clip(CircleShape)
                             .background(lens)
                             .drawWithCache {
+                                val reflectionAlpha = when {
+                                    compact && !light -> if (dragPosition != null) 0.28f else 0.14f
+                                    dragPosition != null -> 0.90f
+                                    else -> 0.62f
+                                }
                                 val reflection = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = if (dragPosition != null) 0.90f else 0.62f),
+                                        Color.White.copy(alpha = reflectionAlpha),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.39f, 0f),
@@ -269,7 +280,12 @@ internal fun FloatingGlassNavigation(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
                                 color = tint,
                                 textAlign = TextAlign.Center,
-                                fontWeight = if (tinted) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = when {
+                                    compact && tinted -> FontWeight.Bold
+                                    tinted -> FontWeight.SemiBold
+                                    compact -> FontWeight.SemiBold
+                                    else -> FontWeight.Normal
+                                },
                                 style = if (item.icon == null) {
                                     MaterialTheme.typography.labelLarge
                                 } else {

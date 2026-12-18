@@ -83,7 +83,7 @@ import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.FloatingGlassNavigation
 import com.aibook.android.ui.design.FloatingNavigationItem
-import com.aibook.android.ui.design.floatingNavigationHeight
+import com.aibook.android.ui.design.compactFloatingNavigationHeight
 import com.aibook.android.ui.design.SoftCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -240,7 +240,8 @@ fun CloudStoreScreen(
                         tab = it
                         filterOpen = false
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    compact = true
                 )
                 if (tab == 0 && libraryId == null) {
                     Box(Modifier.padding(end = 12.dp)) {
@@ -362,7 +363,7 @@ fun CloudStoreScreen(
                 }
                 if (showTabs) {
                     stickyHeader(CLOUD_TABS_KEY) {
-                        Spacer(Modifier.fillMaxWidth().height(floatingNavigationHeight))
+                        Spacer(Modifier.fillMaxWidth().height(compactFloatingNavigationHeight))
                     }
                 }
             }
