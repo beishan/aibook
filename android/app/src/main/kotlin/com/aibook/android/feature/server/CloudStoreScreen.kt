@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,16 +54,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.aibook.android.core.data.repository.ServerRepository
 import com.aibook.android.core.network.api.BookCategory
@@ -70,13 +81,17 @@ import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
-import com.aibook.android.ui.design.SlidingSegmentedControl
+import com.aibook.android.ui.design.FloatingGlassNavigation
+import com.aibook.android.ui.design.FloatingNavigationItem
+import com.aibook.android.ui.design.floatingNavigationHeight
 import com.aibook.android.ui.design.SoftCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImage
+
+private const val CLOUD_TABS_KEY = "tabs"
 
 private data class CloudContent(
     val books: List<BookDTO> = emptyList(),
@@ -211,6 +226,84 @@ fun CloudStoreScreen(
         }
     }
 
+    val showTabs = !searching && loggedIn == true && libraryListId == null && globalListId == null
+    val floatingTabs = remember(tabs) { tabs.map { FloatingNavigationItem(it) } }
+    val floatingHeader: (@Composable (GraphicsLayer, State<Offset>) -> Unit)? = if (showTabs) {
+        { pageLayer, pagePosition ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FloatingGlassNavigation(
+                    items = floatingTabs,
+                    selectedIndex = tab,
+                    pageLayer = pageLayer,
+                    pagePosition = pagePosition,
+                    onSelected = {
+                        tab = it
+                        filterOpen = false
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                if (tab == 0 && libraryId == null) {
+                    Box(Modifier.padding(end = 12.dp)) {
+                        TextButton(onClick = { filterOpen = !filterOpen }) { Text("筛选") }
+                        DropdownMenu(
+                            expanded = filterOpen,
+                            onDismissRequest = { filterOpen = false },
+                            modifier = Modifier.widthIn(min = 266.dp, max = 310.dp)
+                        ) {
+                            Column(
+                                Modifier.padding(horizontal = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("筛选书库", style = MaterialTheme.typography.titleMedium)
+                                    TextButton(onClick = {
+                                        categoryId = null
+                                        format = null
+                                        byTitle = false
+                                    }) { Text("重置") }
+                                }
+                                Text("分类", style = MaterialTheme.typography.labelMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(categoryId == null, { categoryId = null }, label = { Text("全部") })
+                                    categories.forEach { category ->
+                                        FilterChip(
+                                            categoryId == category.id,
+                                            { categoryId = category.id },
+                                            label = { Text(category.name, maxLines = 1) }
+                                        )
+                                    }
+                                }
+                                if (categoryError) Text("分类加载失败", style = MaterialTheme.typography.labelSmall)
+                                Text("格式", style = MaterialTheme.typography.labelMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
+                                        FilterChip(format == value, { format = value }, label = { Text(value ?: "全部") })
+                                    }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(onClick = { byTitle = !byTitle }) {
+                                        Text(if (byTitle) "按书名 ▾" else "最近入库 ▾")
+                                    }
+                                    BookLayoutSwitch(if (listMode) 1 else 0, onSelected = { listMode = it == 1 })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        null
+    }
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (searching) {
             val focus = remember { FocusRequester() }
@@ -226,11 +319,10 @@ fun CloudStoreScreen(
             }
             LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
         }
-        LazyColumn(
+        FloatingCloudStoreList(
             state = if (searching) searchScroll else browseScroll,
             contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            floatingHeader = floatingHeader
         ) {
             if (!searching) {
                 item("title") {
@@ -268,81 +360,9 @@ fun CloudStoreScreen(
                         LibraryArtwork(library!!, repository, Modifier.padding(horizontal = 16.dp), height = 140)
                     }
                 }
-                if (loggedIn == true && libraryListId == null && globalListId == null) {
-                    stickyHeader("tabs") {
-                        Row(
-                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SlidingSegmentedControl(
-                                options = tabs,
-                                selectedIndex = tab,
-                                onSelected = { tab = it; filterOpen = false },
-                                modifier = Modifier.weight(1f),
-                                indicatorColor = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
-                                    Color(0xFFDDE3CC)
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                }
-                            )
-                            if (tab == 0 && libraryId == null) {
-                                Box {
-                                    TextButton(onClick = { filterOpen = !filterOpen }) { Text("筛选") }
-                                    DropdownMenu(
-                                        expanded = filterOpen,
-                                        onDismissRequest = { filterOpen = false },
-                                        modifier = Modifier.widthIn(min = 266.dp, max = 310.dp)
-                                    ) {
-                                        Column(
-                                            Modifier.padding(horizontal = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("筛选书库", style = MaterialTheme.typography.titleMedium)
-                                                TextButton(onClick = {
-                                                    categoryId = null
-                                                    format = null
-                                                    byTitle = false
-                                                }) { Text("重置") }
-                                            }
-                                            Text("分类", style = MaterialTheme.typography.labelMedium)
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                FilterChip(categoryId == null, { categoryId = null }, label = { Text("全部") })
-                                                categories.forEach { category ->
-                                                    FilterChip(
-                                                        categoryId == category.id,
-                                                        { categoryId = category.id },
-                                                        label = { Text(category.name, maxLines = 1) }
-                                                    )
-                                                }
-                                            }
-                                            if (categoryError) Text("分类加载失败", style = MaterialTheme.typography.labelSmall)
-                                            Text("格式", style = MaterialTheme.typography.labelMedium)
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
-                                                    FilterChip(format == value, { format = value }, label = { Text(value ?: "全部") })
-                                                }
-                                            }
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                TextButton(onClick = { byTitle = !byTitle }) {
-                                                    Text(if (byTitle) "按书名 ▾" else "最近入库 ▾")
-                                                }
-                                                BookLayoutSwitch(if (listMode) 1 else 0, onSelected = { listMode = it == 1 })
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                if (showTabs) {
+                    stickyHeader(CLOUD_TABS_KEY) {
+                        Spacer(Modifier.fillMaxWidth().height(floatingNavigationHeight))
                     }
                 }
             }
@@ -408,6 +428,55 @@ fun CloudStoreScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingCloudStoreList(
+    state: LazyListState,
+    contentPadding: PaddingValues,
+    floatingHeader: (@Composable (GraphicsLayer, State<Offset>) -> Unit)?,
+    content: LazyListScope.() -> Unit
+) {
+    val pageLayer = rememberGraphicsLayer()
+    val pagePosition = remember { mutableStateOf(Offset.Zero) }
+    val background = MaterialTheme.colorScheme.background
+    val headerVisible by remember(state) {
+        derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == CLOUD_TABS_KEY } }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = state,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().then(
+                if (floatingHeader == null) {
+                    Modifier
+                } else {
+                    // Record only the list, so the glass can sample it without drawing itself.
+                    Modifier.onGloballyPositioned { pagePosition.value = it.positionInRoot() }
+                        .drawWithContent {
+                            pageLayer.record {
+                                drawRect(background)
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(pageLayer)
+                        }
+                }
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+        if (floatingHeader != null && headerVisible) {
+            Box(
+                Modifier.offset {
+                    val header = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == CLOUD_TABS_KEY }
+                    IntOffset(0, header?.offset ?: 0)
+                }
+            ) {
+                floatingHeader(pageLayer, pagePosition)
             }
         }
     }

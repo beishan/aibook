@@ -82,7 +82,13 @@ import kotlin.math.roundToInt
 
 internal val LocalFloatingBarContentPadding = staticCompositionLocalOf { PaddingValues() }
 
-internal data class FloatingNavigationItem(val label: String, val icon: ImageVector)
+internal data class FloatingNavigationItem(val label: String, val icon: ImageVector? = null)
+
+private val floatingNavigationItemHeight = 49.dp
+private val floatingNavigationInnerPadding = 4.dp
+private val floatingNavigationOuterPadding = 7.dp
+internal val floatingNavigationHeight =
+    floatingNavigationItemHeight + floatingNavigationInnerPadding * 2 + floatingNavigationOuterPadding * 2
 
 @Composable
 internal fun FloatingBottomNavigation(
@@ -91,6 +97,27 @@ internal fun FloatingBottomNavigation(
     pageLayer: GraphicsLayer,
     pagePosition: State<Offset>,
     onSelected: (Int) -> Unit
+) {
+    FloatingGlassNavigation(
+        items = items,
+        selectedIndex = selectedIndex,
+        pageLayer = pageLayer,
+        pagePosition = pagePosition,
+        onSelected = onSelected,
+        modifier = Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+        )
+    )
+}
+
+@Composable
+internal fun FloatingGlassNavigation(
+    items: List<FloatingNavigationItem>,
+    selectedIndex: Int,
+    pageLayer: GraphicsLayer,
+    pagePosition: State<Offset>,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
@@ -119,9 +146,8 @@ internal fun FloatingBottomNavigation(
     var barPosition by remember { mutableStateOf(Offset.Zero) }
 
     Box(
-        modifier = Modifier.fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = floatingNavigationOuterPadding),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -153,8 +179,8 @@ internal fun FloatingBottomNavigation(
                     }
                 }
                 .border(1.dp, rim, CircleShape)
-                .padding(4.dp)
-                .height(49.dp)
+                .padding(floatingNavigationInnerPadding)
+                .height(floatingNavigationItemHeight)
                 .selectableGroup()
         ) {
             val slot = maxWidth / items.size
@@ -235,14 +261,20 @@ internal fun FloatingBottomNavigation(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                         ) {
-                            Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                            item.icon?.let { icon ->
+                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                            }
                             Text(
                                 item.label,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp),
                                 color = tint,
                                 textAlign = TextAlign.Center,
                                 fontWeight = if (tinted) FontWeight.SemiBold else FontWeight.Normal,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = if (item.icon == null) {
+                                    MaterialTheme.typography.labelLarge
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
