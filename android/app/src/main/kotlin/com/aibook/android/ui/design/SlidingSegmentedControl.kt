@@ -148,7 +148,8 @@ fun BookLayoutSwitch(
 internal fun ExpandableBookLayoutSwitch(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    buttonContainerColor: Color = MaterialTheme.colorScheme.surfaceVariant
 ) {
     var expanded by remember { mutableStateOf(false) }
     BackHandler(expanded) { expanded = false }
@@ -167,7 +168,7 @@ internal fun ExpandableBookLayoutSwitch(
             IconButton(
                 onClick = { expanded = true },
                 modifier = Modifier.size(32.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                    .background(buttonContainerColor, CircleShape)
             ) {
                 val icon = when (selectedIndex) {
                     1 -> Icons.AutoMirrored.Filled.ViewList

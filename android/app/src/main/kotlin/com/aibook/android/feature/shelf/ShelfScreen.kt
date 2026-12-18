@@ -264,7 +264,11 @@ fun ShelfScreen(
     }
     val shelfActions: @Composable () -> Unit = {
         androidx.compose.runtime.key(showSearch) {
-            ExpandableBookLayoutSwitch(viewMode, onSelected = { viewMode = it })
+            ExpandableBookLayoutSwitch(
+                viewMode,
+                onSelected = { viewMode = it },
+                buttonContainerColor = Color.Transparent
+            )
         }
         Icon(
             if (showSearch) Icons.Default.Close else Icons.Default.Search,
