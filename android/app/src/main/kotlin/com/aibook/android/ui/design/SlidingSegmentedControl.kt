@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 
 @Composable
 fun SlidingSegmentedControl(
@@ -47,7 +48,8 @@ fun SlidingSegmentedControl(
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     icons: List<ImageVector>? = null,
-    indicatorColor: Color = MaterialTheme.colorScheme.primaryContainer
+    indicatorColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    height: Dp = 44.dp
 ) {
     if (options.isEmpty()) return
     val shape = RoundedCornerShape(24.dp)
@@ -57,7 +59,7 @@ fun SlidingSegmentedControl(
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .height(44.dp)
+            .height(height)
             .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / options.size
@@ -113,7 +115,8 @@ fun BookLayoutSwitch(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    allowFourColumns: Boolean = false
+    allowFourColumns: Boolean = false,
+    compact: Boolean = false
 ) {
     if (allowFourColumns) {
         val modes = listOf(0, 2, 1)
@@ -121,8 +124,9 @@ fun BookLayoutSwitch(
             options = listOf("三列卡片", "四列卡片", "列表"),
             selectedIndex = modes.indexOf(selectedIndex).coerceAtLeast(0),
             onSelected = { onSelected(modes[it]) },
-            modifier = modifier.width(126.dp),
-            icons = listOf(Icons.Default.GridView, Icons.Default.GridOn, Icons.AutoMirrored.Filled.ViewList)
+            modifier = modifier.width(if (compact) 96.dp else 126.dp),
+            icons = listOf(Icons.Default.GridView, Icons.Default.GridOn, Icons.AutoMirrored.Filled.ViewList),
+            height = if (compact) 32.dp else 44.dp
         )
         return
     }

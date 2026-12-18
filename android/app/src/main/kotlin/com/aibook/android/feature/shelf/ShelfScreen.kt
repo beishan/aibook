@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -77,6 +78,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -89,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -113,6 +116,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(
     onBookClick: (String) -> Unit,
@@ -242,40 +246,63 @@ fun ShelfScreen(
         return
     }
 
+    val shelfScroll = rememberLazyListState()
+    val collapseOffset = with(LocalDensity.current) { DesignTokens.Space16.roundToPx() }
+    val headerCollapsed by remember(shelfScroll, collapseOffset) {
+        derivedStateOf {
+            shelfScroll.firstVisibleItemIndex > 0 || shelfScroll.firstVisibleItemScrollOffset >= collapseOffset
+        }
+    }
+    LaunchedEffect(headerCollapsed) {
+        if (headerCollapsed) showTopMenu = false
+    }
     LazyColumn(
+        state = shelfScroll,
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
             start = DesignTokens.PagePadding,
-            top = screenPadding.calculateTopPadding() + DesignTokens.Space16,
             end = DesignTokens.PagePadding,
             bottom = screenPadding.calculateBottomPadding() + DesignTokens.Space16
         ),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
-        item(key = "shelf-header") {
+        stickyHeader(key = "shelf-header") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = DesignTokens.Space8),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .padding(top = screenPadding.calculateTopPadding())
+                    .background(MaterialTheme.colorScheme.background)
+                    .height(48.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.displaySmall
-                )
+                if (!headerCollapsed) {
+                    Text(
+                        if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.displaySmall
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
+                    BookLayoutSwitch(
+                        viewMode,
+                        onSelected = { viewMode = it },
+                        allowFourColumns = true,
+                        compact = true
+                    )
                     Icon(
                         if (showSearch) Icons.Default.Close else Icons.Default.Search,
                         contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
-                        modifier = Modifier.clickable { showSearch = !showSearch }
+                        modifier = Modifier.clickable {
+                            showSearch = !showSearch
+                            if (showSearch) scope.launch { shelfScroll.scrollToItem(0) }
+                        }
                     )
                     if (state.managementMode) {
                         Text("完成", modifier = Modifier.clickable { viewModel.setManagementMode(false) })
-                    } else {
+                    } else if (!headerCollapsed) {
                         Box {
                             Icon(
                                 Icons.Default.MoreVert,
