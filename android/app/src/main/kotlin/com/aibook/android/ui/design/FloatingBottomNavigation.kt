@@ -38,6 +38,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.State
@@ -127,16 +129,6 @@ internal fun FloatingGlassNavigation(
     val innerPadding = if (compact) compactNavigationInnerPadding else 4.dp
     val outerPadding = if (compact) compactNavigationOuterPadding else 7.dp
     val highlight = Color.White.copy(alpha = if (light) 0.92f else 0.20f)
-    val rim = Brush.verticalGradient(
-        listOf(highlight, colors.outline.copy(alpha = if (light) 0.25f else 0.40f))
-    )
-    val glass = Brush.verticalGradient(
-        listOf(
-            lerp(colors.surface, Color.White, if (light) 0.62f else 0.13f).copy(alpha = if (light) 0.60f else 0.72f),
-            colors.surface.copy(alpha = if (light) 0.41f else 0.64f),
-            colors.surfaceVariant.copy(alpha = if (light) 0.60f else 0.72f)
-        )
-    )
     val lens = Brush.verticalGradient(
         listOf(
             lerp(colors.primaryContainer, Color.White, if (light) 0.55f else 0.14f)
@@ -147,8 +139,6 @@ internal fun FloatingGlassNavigation(
     )
     val select by rememberUpdatedState(onSelected)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val backdrop = rememberGraphicsLayer()
-    var barPosition by remember { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = modifier.fillMaxWidth()
@@ -157,34 +147,7 @@ internal fun FloatingGlassNavigation(
     ) {
         BoxWithConstraints(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
-                .shadow(7.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.20f),
-                    spotColor = Color.Black.copy(alpha = 0.24f))
-                .clip(CircleShape)
-                .onGloballyPositioned { barPosition = it.positionInRoot() }
-                .drawWithCache {
-                    val radius = 3.dp.toPx()
-                    val modern = Build.VERSION.SDK_INT >= 33
-                    backdrop.renderEffect = when {
-                        modern -> glassRefraction(size.width, size.height, radius)
-                        Build.VERSION.SDK_INT >= 31 -> BlurEffect(radius, radius, TileMode.Clamp)
-                        else -> null
-                    }
-                    val layerSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                    onDrawWithContent {
-                        val sampleOffset = pagePosition.value - barPosition
-                        backdrop.record(this, layoutDirection, layerSize) {
-                            val magnification = if (modern) 1f else 1.045f
-                            scale(magnification, magnification) {
-                                translate(sampleOffset.x, sampleOffset.y) { drawLayer(pageLayer) }
-                            }
-                        }
-                        drawLayer(backdrop)
-                        if (compact) drawRect(colors.surface.copy(alpha = 0.62f))
-                        drawRect(glass)
-                        drawContent()
-                    }
-                }
-                .border(1.dp, rim, CircleShape)
+                .floatingGlass(pageLayer, pagePosition, compact)
                 .padding(innerPadding)
                 .height(itemHeight)
                 .selectableGroup()
@@ -300,6 +263,86 @@ internal fun FloatingGlassNavigation(
             }
         }
     }
+}
+
+@Composable
+internal fun FloatingGlassIconButton(
+    icon: ImageVector,
+    label: String,
+    expanded: Boolean,
+    pageLayer: GraphicsLayer,
+    pagePosition: State<Offset>,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(compactNavigationItemHeight)
+            .floatingGlass(pageLayer, pagePosition, compact = true),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = if (expanded) colors.primaryContainer.copy(alpha = 0.84f) else Color.Transparent,
+            contentColor = if (expanded) colors.onPrimaryContainer else colors.onSurface
+        )
+    ) {
+        Icon(icon, contentDescription = label)
+    }
+}
+
+@Composable
+private fun Modifier.floatingGlass(
+    pageLayer: GraphicsLayer,
+    pagePosition: State<Offset>,
+    compact: Boolean
+): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val light = colors.surface.luminance() > 0.5f
+    val highlight = Color.White.copy(alpha = if (light) 0.92f else 0.20f)
+    val rim = Brush.verticalGradient(
+        listOf(highlight, colors.outline.copy(alpha = if (light) 0.25f else 0.40f))
+    )
+    val glass = Brush.verticalGradient(
+        listOf(
+            lerp(colors.surface, Color.White, if (light) 0.62f else 0.13f).copy(alpha = if (light) 0.60f else 0.72f),
+            colors.surface.copy(alpha = if (light) 0.41f else 0.64f),
+            colors.surfaceVariant.copy(alpha = if (light) 0.60f else 0.72f)
+        )
+    )
+    val backdrop = rememberGraphicsLayer()
+    var glassPosition by remember { mutableStateOf(Offset.Zero) }
+
+    return this
+        .shadow(
+            elevation = 7.dp,
+            shape = CircleShape,
+            ambientColor = Color.Black.copy(alpha = 0.20f),
+            spotColor = Color.Black.copy(alpha = 0.24f)
+        )
+        .clip(CircleShape)
+        .onGloballyPositioned { glassPosition = it.positionInRoot() }
+        .drawWithCache {
+            val radius = 3.dp.toPx()
+            val modern = Build.VERSION.SDK_INT >= 33
+            backdrop.renderEffect = when {
+                modern -> glassRefraction(size.width, size.height, radius)
+                Build.VERSION.SDK_INT >= 31 -> BlurEffect(radius, radius, TileMode.Clamp)
+                else -> null
+            }
+            val layerSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            onDrawWithContent {
+                val sampleOffset = pagePosition.value - glassPosition
+                backdrop.record(this, layoutDirection, layerSize) {
+                    val magnification = if (modern) 1f else 1.045f
+                    scale(magnification, magnification) {
+                        translate(sampleOffset.x, sampleOffset.y) { drawLayer(pageLayer) }
+                    }
+                }
+                drawLayer(backdrop)
+                if (compact) drawRect(colors.surface.copy(alpha = 0.62f))
+                drawRect(glass)
+                drawContent()
+            }
+        }
+        .border(1.dp, rim, CircleShape)
 }
 
 @androidx.annotation.RequiresApi(33)

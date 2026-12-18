@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -81,6 +82,7 @@ import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
+import com.aibook.android.ui.design.FloatingGlassIconButton
 import com.aibook.android.ui.design.FloatingGlassNavigation
 import com.aibook.android.ui.design.FloatingNavigationItem
 import com.aibook.android.ui.design.compactFloatingNavigationHeight
@@ -245,7 +247,14 @@ fun CloudStoreScreen(
                 )
                 if (tab == 0 && libraryId == null) {
                     Box(Modifier.padding(end = 12.dp)) {
-                        TextButton(onClick = { filterOpen = !filterOpen }) { Text("筛选") }
+                        FloatingGlassIconButton(
+                            icon = Icons.Default.FilterList,
+                            label = "筛选",
+                            expanded = filterOpen,
+                            pageLayer = pageLayer,
+                            pagePosition = pagePosition,
+                            onClick = { filterOpen = !filterOpen }
+                        )
                         DropdownMenu(
                             expanded = filterOpen,
                             onDismissRequest = { filterOpen = false },
