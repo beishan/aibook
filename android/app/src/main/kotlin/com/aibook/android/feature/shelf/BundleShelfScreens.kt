@@ -1,5 +1,7 @@
 package com.aibook.android.feature.shelf
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,6 +110,7 @@ fun ShelfSortFilterScreen(onBack: () -> Unit, onApplied: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
                 .padding(DesignTokens.PagePadding).padding(bottom = 76.dp),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
@@ -197,7 +200,7 @@ fun ShelfFoldersScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarContentPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -279,7 +282,12 @@ fun ShelfFolderDetailScreen(
         })
     }
     var viewMode by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = DesignTokens.PagePadding)) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -401,7 +409,10 @@ fun CreateShelfFolderScreen(
     var colorIndex by remember { mutableIntStateOf(0) }
     val colors = listOf(Color(0xFFD8B06A), Color(0xFF78A9E6), Color(0xFF83B879), Color(0xFFF0B64D), Color(0xFF9A86C8), Color(0xFFE97E6E))
     Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(DesignTokens.PagePadding),
+        modifier = Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
+            .padding(DesignTokens.PagePadding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space24)
     ) {
         BundleHeaderRow("新建文件夹", onBack)
@@ -456,7 +467,12 @@ fun RecentReadingScreen(
     val books = state.books.filter { it.lastReadAt != null }.sortedByDescending { it.lastReadAt }
     var showMenu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(DesignTokens.PagePadding)) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
+            .padding(DesignTokens.PagePadding)
+    ) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
             Text("最近阅读", modifier = Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -560,7 +576,12 @@ fun BookSourcesScreen(
     var selectedId by remember(bookId, mockCurrent?.id) {
         mutableStateOf(mockCurrent?.id?.let { "backend:$it" } ?: bookId)
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = DesignTokens.PagePadding)) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding)
+    ) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
             Text("可用版本 / 来源", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)

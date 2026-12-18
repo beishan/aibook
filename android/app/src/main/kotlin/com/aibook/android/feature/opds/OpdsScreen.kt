@@ -1,5 +1,7 @@
 package com.aibook.android.feature.opds
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -172,107 +174,114 @@ fun OpdsScreen(
         state.currentFeed != null -> state.activeConnection?.name ?: state.currentFeed?.title ?: "OPDS 数据源"
         else -> pageTitle ?: if (servicesOnly) "OPDS 服务" else "发现"
     }
-    DesignPage(
-        title = resolvedPageTitle,
-        modifier = Modifier.fillMaxSize(),
-        navigation = {
-            if (state.currentFeed != null) {
-                IconButton(onClick = viewModel::navigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+    if (!state.showConnectionForm && state.currentFeed == null && !servicesOnly) {
+        DiscoveryHome(
+            state = state,
+            importState = importState,
+            title = resolvedPageTitle,
+            onImportClick = onImportBooksClick,
+            onScanDirectoriesClick = onScanDirectoriesClick,
+            onAddSourceClick = onAddSourceClick,
+            onBrowseConnection = { connection ->
+                if (onConnectionClick != null) onConnectionClick(connection.id)
+                else viewModel.selectConnection(connection)
+            },
+            onEditConnection = viewModel::editConnection,
+            onToggleConnection = viewModel::toggleConnectionEnabled,
+            onSyncConnection = viewModel::syncConnection,
+            onSetSyncInterval = viewModel::setOpdsIntervalHours,
+            onShowError = viewModel::showErrorDetails,
+            onDeleteConnection = viewModel::deleteConnection
+        )
+    } else {
+        DesignPage(
+            title = resolvedPageTitle,
+            modifier = Modifier.fillMaxSize(),
+            navigation = {
+                if (state.currentFeed != null) {
+                    IconButton(onClick = viewModel::navigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                }
+            },
+            actions = {
+                if (state.currentFeed == null && servicesOnly) {
+                    IconButton(onClick = onAddSourceClick) { Icon(Icons.Default.Add, contentDescription = "添加 OPDS 服务") }
+                    IconButton(onClick = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    }) { Icon(Icons.Default.Search, contentDescription = "搜索 OPDS 服务") }
+                } else if (state.currentFeed != null) {
+                    IconButton(onClick = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    }) { Icon(Icons.Default.Search, contentDescription = "搜索当前目录") }
+                    Box {
+                        IconButton(onClick = { catalogMenuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                        }
+                        DropdownMenu(
+                            expanded = catalogMenuExpanded,
+                            onDismissRequest = { catalogMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("刷新当前目录") },
+                                onClick = { catalogMenuExpanded = false; viewModel.refreshCurrentFeed() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("返回数据源首页") },
+                                onClick = { catalogMenuExpanded = false; viewModel.navigateToConnectionRoot() }
+                            )
+                        }
+                    }
+                }
             }
-        },
-        actions = {
-            if (state.currentFeed == null && servicesOnly) {
-                IconButton(onClick = onAddSourceClick) { Icon(Icons.Default.Add, contentDescription = "添加 OPDS 服务") }
-                IconButton(onClick = {
-                    searchVisible = !searchVisible
-                    if (!searchVisible) searchQuery = ""
-                }) { Icon(Icons.Default.Search, contentDescription = "搜索 OPDS 服务") }
+        ) {
+            if (state.showConnectionForm) {
+                ConnectionForm(state, viewModel)
             } else if (state.currentFeed != null) {
-                IconButton(onClick = {
-                    searchVisible = !searchVisible
-                    if (!searchVisible) searchQuery = ""
-                }) { Icon(Icons.Default.Search, contentDescription = "搜索当前目录") }
-                Box {
-                    IconButton(onClick = { catalogMenuExpanded = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多")
-                    }
-                    DropdownMenu(
-                        expanded = catalogMenuExpanded,
-                        onDismissRequest = { catalogMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("刷新当前目录") },
-                            onClick = { catalogMenuExpanded = false; viewModel.refreshCurrentFeed() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("返回数据源首页") },
-                            onClick = { catalogMenuExpanded = false; viewModel.navigateToConnectionRoot() }
-                        )
-                    }
-                }
+                CatalogBrowser(
+                    state = state,
+                    viewModel = viewModel,
+                    onCategoriesClick = onCategoriesClick,
+                    onCategoryClick = onCategoryClick,
+                    categoriesOnly = categoriesOnly,
+                    booksOnly = booksOnly,
+                    searchVisible = searchVisible,
+                    searchQuery = searchQuery,
+                    onSearchQueryChanged = { searchQuery = it },
+                    onSearchRequest = { searchVisible = true }
+                )
+            } else {
+                OpdsServicesHome(
+                    state = state,
+                    searchVisible = searchVisible,
+                    searchQuery = searchQuery,
+                    onSearchQueryChanged = { searchQuery = it },
+                    onOpen = { connection ->
+                        if (onConnectionClick != null) onConnectionClick(connection.id)
+                        else viewModel.selectConnection(connection)
+                    },
+                    onRetry = { state.connections.filter { it.enabled }.forEach(viewModel::syncConnection) }
+                )
             }
         }
-    ) {
-        if (state.showConnectionForm) {
-            ConnectionForm(state, viewModel)
-        } else if (state.currentFeed != null) {
-            CatalogBrowser(
-                state = state,
-                viewModel = viewModel,
-                onCategoriesClick = onCategoriesClick,
-                onCategoryClick = onCategoryClick,
-                categoriesOnly = categoriesOnly,
-                booksOnly = booksOnly,
-                searchVisible = searchVisible,
-                searchQuery = searchQuery,
-                onSearchQueryChanged = { searchQuery = it },
-                onSearchRequest = { searchVisible = true }
-            )
-        } else if (servicesOnly) {
-            OpdsServicesHome(
-                state = state,
-                searchVisible = searchVisible,
-                searchQuery = searchQuery,
-                onSearchQueryChanged = { searchQuery = it },
-                onOpen = { connection ->
-                    if (onConnectionClick != null) onConnectionClick(connection.id)
-                    else viewModel.selectConnection(connection)
-                },
-                onRetry = { state.connections.filter { it.enabled }.forEach(viewModel::syncConnection) }
-            )
-        } else {
-            DiscoveryHome(
-                state = state,
-                importState = importState,
-                showLocalActions = !servicesOnly,
-                onImportClick = onImportBooksClick,
-                onScanDirectoriesClick = onScanDirectoriesClick,
-                onAddSourceClick = onAddSourceClick,
-                onBrowseConnection = { connection ->
-                    if (onConnectionClick != null) onConnectionClick(connection.id)
-                    else viewModel.selectConnection(connection)
-                },
-                onEditConnection = viewModel::editConnection,
-                onToggleConnection = viewModel::toggleConnectionEnabled,
-                onSyncConnection = viewModel::syncConnection,
-                onSetSyncInterval = viewModel::setOpdsIntervalHours,
-                onShowError = viewModel::showErrorDetails,
-                onDeleteConnection = viewModel::deleteConnection
-            )
-        }
+    }
 
-        state.errorDialogConnection?.let { connection ->
-            OpdsErrorDialog(
-                connection = connection,
-                onDismiss = viewModel::dismissErrorDetails,
-                onRetry = {
-                    viewModel.dismissErrorDetails()
-                    viewModel.syncConnection(connection)
-                }
-            )
-        }
+    state.errorDialogConnection?.let { connection ->
+        OpdsErrorDialog(
+            connection = connection,
+            onDismiss = viewModel::dismissErrorDetails,
+            onRetry = {
+                viewModel.dismissErrorDetails()
+                viewModel.syncConnection(connection)
+            }
+        )
+    }
 
-        SnackbarHost(snackbarHostState)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        SnackbarHost(
+            snackbarHostState,
+            Modifier.padding(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding())
+        )
     }
 }
 
@@ -382,7 +391,7 @@ private fun OpdsServicePreviewCard(
 private fun DiscoveryHome(
     state: OpdsUiState,
     importState: com.aibook.android.feature.importer.LocalBookImportState,
-    showLocalActions: Boolean,
+    title: String,
     onImportClick: () -> Unit,
     onScanDirectoriesClick: () -> Unit,
     onAddSourceClick: () -> Unit,
@@ -394,31 +403,39 @@ private fun DiscoveryHome(
     onShowError: (OpdsConnection) -> Unit,
     onDeleteConnection: (String) -> Unit
 ) {
+    val insets = LocalFloatingBarContentPadding.current
     LazyColumn(
-        contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = DesignTokens.PagePadding,
+            end = DesignTokens.PagePadding,
+            top = insets.calculateTopPadding() + DesignTokens.Space24,
+            bottom = insets.calculateBottomPadding() + DesignTokens.Space16
+        ),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
-        if (showLocalActions) {
-            item { SectionHeader("本地书籍", "EPUB · TXT · MOBI · PDF · AZW3") }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12), modifier = Modifier.fillMaxWidth()) {
-                    DiscoveryActionCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = { Icon(Icons.Default.CloudUpload, null, tint = DesignTokens.Accent, modifier = Modifier.size(32.dp)) },
-                        title = "立即导入文件",
-                        subtitle = if (importState.isImporting) "正在导入本地书籍" else "选择一个或多个书籍文件，导入后可加入书架",
-                        accent = DesignTokens.Accent,
-                        onClick = onImportClick
-                    )
-                    DiscoveryActionCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = { Icon(Icons.Default.Folder, null, tint = DesignTokens.Success, modifier = Modifier.size(32.dp)) },
-                        title = "扫描本地目录",
-                        subtitle = "管理扫描目录、子目录规则并自动发现书籍",
-                        accent = DesignTokens.Success,
-                        onClick = onScanDirectoriesClick
-                    )
-                }
+        item {
+            Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        }
+        item { SectionHeader("本地书籍", "EPUB · TXT · MOBI · PDF · AZW3") }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12), modifier = Modifier.fillMaxWidth()) {
+                DiscoveryActionCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = { Icon(Icons.Default.CloudUpload, null, tint = DesignTokens.Accent, modifier = Modifier.size(32.dp)) },
+                    title = "立即导入文件",
+                    subtitle = if (importState.isImporting) "正在导入本地书籍" else "选择一个或多个书籍文件，导入后可加入书架",
+                    accent = DesignTokens.Accent,
+                    onClick = onImportClick
+                )
+                DiscoveryActionCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = { Icon(Icons.Default.Folder, null, tint = DesignTokens.Success, modifier = Modifier.size(32.dp)) },
+                    title = "扫描本地目录",
+                    subtitle = "管理扫描目录、子目录规则并自动发现书籍",
+                    accent = DesignTokens.Success,
+                    onClick = onScanDirectoriesClick
+                )
             }
         }
 //        item { SectionHeader("已配置扫描目录", "+ 添加目录") }
@@ -970,6 +987,7 @@ fun OpdsAddSourceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
                 .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
@@ -1064,7 +1082,7 @@ fun OpdsAddSourceScreen(
             }
             Spacer(Modifier.height(DesignTokens.Space24))
         }
-        SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.TopCenter))
+        SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.TopCenter).statusBarContentPadding())
     }
 }
 

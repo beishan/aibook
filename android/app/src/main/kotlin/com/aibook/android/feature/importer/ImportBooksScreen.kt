@@ -1,5 +1,7 @@
 package com.aibook.android.feature.importer
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.background
@@ -55,7 +57,10 @@ fun ImportBooksScreen(
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val picker = rememberLocalBookImportLauncher { selectedUris = it }
     Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(DesignTokens.PagePadding),
+        modifier = Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
+            .padding(DesignTokens.PagePadding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,7 @@
 package com.aibook.android.feature.downloads
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +67,12 @@ fun DownloadManagerScreen(
     viewModel: DownloadManagerViewModel = viewModel(factory = DownloadManagerViewModel.Factory)
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
             Text("下载管理", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
@@ -192,7 +199,11 @@ fun DownloadDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val task = state.tasks.firstOrNull { it.id == taskId }
     Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(DesignTokens.PagePadding),
+        modifier = Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .statusBarContentPadding()
+            .padding(DesignTokens.PagePadding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

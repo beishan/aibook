@@ -1,5 +1,7 @@
 package com.aibook.android.feature.shelf
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import android.app.Application
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -175,7 +177,11 @@ fun BookDetailScreen(
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = DesignTokens.PagePadding),
+            modifier = Modifier.fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
+                .padding(horizontal = DesignTokens.PagePadding),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             BookDetailTopBar(

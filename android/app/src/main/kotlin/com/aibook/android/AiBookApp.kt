@@ -222,7 +222,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             } else Modifier.fillMaxSize()
         ) {
             composable(Screen.Shelf.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     ShelfScreen(
                         onBookClick = { bookId ->
                             navController.navigate(Screen.BookDetail.createRoute(bookId))
@@ -243,7 +243,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ShelfList.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     ShelfScreen(
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) },
                         onReadClick = { navController.navigate(Screen.Reader.createRoute(it)) },
@@ -331,7 +331,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.Store.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     BookStoreScreen(
                         onSearchClick = { columns, sortByTitle ->
                             navController.navigate(Screen.LocalStoreSearch.createRoute(columns, sortByTitle))
@@ -404,7 +404,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ServerLibrary.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     CloudStoreScreen(
                         layout = cloudLayout,
                         onAudiobooks = { navController.navigate("audiobooks") },
@@ -429,11 +429,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                         }
                     }
                 ) { entry ->
-                    PaddedScreen(
-                        paddingValues,
-                        scrollUnderBottomBar = true,
-                        scrollUnderStatusBar = true
-                    ) {
+                    PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                         CloudStoreScreen(
                             layout = cloudLayout,
                             libraryId = entry.arguments?.getLong("libraryId"),
@@ -544,7 +540,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                     navArgument("sortByTitle") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { entry ->
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
                     LocalStoreSearchScreen(
                         listMode = entry.arguments?.getBoolean("listMode") == true,
                         gridColumns = entry.arguments?.getInt("gridColumns") ?: 3,
@@ -828,43 +824,41 @@ fun AiBookApp(initialDebugRoute: String? = null) {
 private fun PaddedScreen(
     paddingValues: PaddingValues,
     scrollUnderBottomBar: Boolean = false,
-    scrollUnderStatusBar: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val background = MaterialTheme.colorScheme.background
-    if (scrollUnderBottomBar) {
-        val layoutDirection = LocalLayoutDirection.current
-        val topInset = paddingValues.calculateTopPadding()
-        val screenPadding = PaddingValues(
-            start = paddingValues.calculateStartPadding(layoutDirection),
-            top = if (scrollUnderStatusBar) 0.dp else topInset,
-            end = paddingValues.calculateEndPadding(layoutDirection)
-        )
-        CompositionLocalProvider(LocalFloatingBarContentPadding provides paddingValues) {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(background)
-                    .padding(screenPadding)
-                    .consumeWindowInsets(paddingValues)
-            ) {
-                content()
-                if (scrollUnderStatusBar) {
-                    Box(
-                        Modifier.fillMaxWidth().height(topInset).background(
-                            Brush.verticalGradient(
-                                0f to background,
-                                0.7f to background.copy(alpha = 0.92f),
-                                1f to background.copy(alpha = 0f)
-                            )
+    val direction = LocalLayoutDirection.current
+    val topInset = paddingValues.calculateTopPadding()
+    val bottomInset = paddingValues.calculateBottomPadding()
+    // Keep the status bar inside the viewport. Only the content needs its safe inset.
+    val viewportPadding = PaddingValues(
+        start = paddingValues.calculateStartPadding(direction),
+        end = paddingValues.calculateEndPadding(direction),
+        bottom = if (scrollUnderBottomBar) 0.dp else bottomInset
+    )
+    val contentPadding = PaddingValues(
+        top = topInset,
+        bottom = if (scrollUnderBottomBar) bottomInset else 0.dp
+    )
+    CompositionLocalProvider(LocalFloatingBarContentPadding provides contentPadding) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(background)
+                .padding(viewportPadding)
+                .consumeWindowInsets(paddingValues)
+        ) {
+            content()
+            if (topInset > 0.dp) {
+                Box(
+                    Modifier.fillMaxWidth().height(topInset).background(
+                        Brush.verticalGradient(
+                            0f to background,
+                            0.7f to background.copy(alpha = 0.92f),
+                            1f to background.copy(alpha = 0f)
                         )
                     )
-                }
+                )
             }
         }
-    } else {
-        Box(
-            Modifier.fillMaxSize().background(background)
-                .padding(paddingValues).consumeWindowInsets(paddingValues)
-        ) { content() }
     }
 }

@@ -1,5 +1,7 @@
 package com.aibook.android.feature.settings
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -109,7 +111,7 @@ fun ScanDirectoryScreen(
             onDelete = viewModel::deleteDirectory,
             onStartScan = onStartScan
         )
-        SnackbarHost(snackbarHostState)
+        SnackbarHost(snackbarHostState, Modifier.statusBarContentPadding())
         return
     }
 
@@ -121,8 +123,9 @@ fun ScanDirectoryScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 28.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Row(
@@ -345,7 +348,11 @@ private fun ScanDirectoriesBundlePage(
     onStartScan: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,7 +435,10 @@ fun LocalScanScreen(
         ?: state.directories.firstOrNull { it.enabled }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
+                .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -502,7 +512,10 @@ fun ScanResultScreen(
     val stats = state.lastScanStats
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
-            Modifier.fillMaxSize().padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarContentPadding()
+                .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

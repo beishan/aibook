@@ -167,7 +167,7 @@ fun BookListEditorScreen(
     DesignPage(
         title = if (listId == null) "新建书单" else "编辑书单",
         centerTitle = true,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         navigation = {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -175,7 +175,6 @@ fun BookListEditorScreen(
         }
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             CloudMockNotice()

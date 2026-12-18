@@ -1,5 +1,7 @@
 package com.aibook.android.feature.audio
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import android.content.ComponentName
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,7 +81,7 @@ fun AudiobooksScreen(onBack: () -> Unit) {
             .onSuccess { entries = it.content; total = it.totalElements; error = null }
             .onFailure { error = "无法读取有声书：${it.message}" }
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().statusBarContentPadding().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text("返回") }
             Text("有声书", style = MaterialTheme.typography.titleLarge)

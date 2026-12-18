@@ -38,6 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 
+/** Apply inside the scroll container, or to the fixed header when only the body scrolls. */
+@Composable
+internal fun Modifier.statusBarContentPadding(): Modifier =
+    padding(top = LocalFloatingBarContentPadding.current.calculateTopPadding())
+
 @Composable
 fun DesignPage(
     title: String,
@@ -58,6 +63,7 @@ fun DesignPage(
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.background)
+            .statusBarContentPadding()
             .padding(horizontal = DesignTokens.PagePadding, vertical = topPadding)
     ) {
         if (title.isNotEmpty()) {

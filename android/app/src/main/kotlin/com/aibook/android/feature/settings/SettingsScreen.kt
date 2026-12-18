@@ -1,5 +1,7 @@
 package com.aibook.android.feature.settings
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import android.Manifest
 import android.content.Context
@@ -139,11 +141,10 @@ fun SettingsScreen(
 
     DesignPage(
         title = "设置",
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState())
-                .padding(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+            modifier = Modifier.padding(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space24)
         ) {
             SectionLabel("阅读与外观")
@@ -260,12 +261,11 @@ fun ReadingSettingsScreen(
     )
     DesignPage(
         title = "阅读设置",
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         centerTitle = true,
         navigation = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             SoftCard {
@@ -399,12 +399,11 @@ fun AppThemeSettingsScreen(
 
     DesignPage(
         title = "主题与外观",
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         centerTitle = true,
         navigation = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } }
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             SectionLabel("主题模式")
@@ -1244,8 +1243,9 @@ private fun SettingsSubPage(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

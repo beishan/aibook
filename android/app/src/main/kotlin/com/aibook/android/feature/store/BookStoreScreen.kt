@@ -1,5 +1,7 @@
 package com.aibook.android.feature.store
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import androidx.compose.animation.animateContentSize
 import android.content.Context
@@ -291,6 +293,7 @@ fun StoreRemoteBookDetailScreen(
             .fillMaxSize()
             .background(DesignTokens.AppBackground)
             .verticalScroll(rememberScrollState())
+            .statusBarContentPadding()
             .padding(horizontal = DesignTokens.PagePadding),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
@@ -650,6 +653,7 @@ fun StoreCategoryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(DesignTokens.AppBackground)
+            .statusBarContentPadding()
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -862,7 +866,10 @@ fun StoreSearchScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(DesignTokens.AppBackground).padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
+        modifier = Modifier.fillMaxSize()
+            .background(DesignTokens.AppBackground)
+            .statusBarContentPadding()
+            .padding(horizontal = DesignTokens.PagePadding, vertical = DesignTokens.Space16),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8)) {

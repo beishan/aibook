@@ -1,5 +1,7 @@
 package com.aibook.android.feature.server
 
+import com.aibook.android.ui.design.statusBarContentPadding
+
 import android.app.Application
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -719,7 +721,7 @@ fun BackendBookDetailScreen(
 
     val detailHeader: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().statusBarContentPadding(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
