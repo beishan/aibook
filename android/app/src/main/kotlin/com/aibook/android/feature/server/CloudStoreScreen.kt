@@ -1,6 +1,7 @@
 package com.aibook.android.feature.server
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.PaddingValues
 import android.app.Application
 import androidx.activity.compose.BackHandler
@@ -85,7 +86,7 @@ import com.aibook.android.di.ServiceLocator
 import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
-import com.aibook.android.ui.design.BookLayoutSwitch
+import com.aibook.android.ui.design.ExpandableBookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.FloatingGlassIconButton
 import com.aibook.android.ui.design.floatingGlass
@@ -417,14 +418,16 @@ fun CloudStoreScreen(
                                     TextButton(onClick = { byTitle = !byTitle }) {
                                         Text(if (byTitle) "按书名 ▾" else "最近入库 ▾")
                                     }
-                                    BookLayoutSwitch(
-                                        selectedIndex = if (listMode) 1 else if (fourColumns) 2 else 0,
-                                        onSelected = { mode ->
-                                            listMode = mode == 1
-                                            fourColumns = mode == 2
-                                        },
-                                        allowFourColumns = true
-                                    )
+                                    key(filterOpen) {
+                                        ExpandableBookLayoutSwitch(
+                                            selectedIndex = if (listMode) 1 else if (fourColumns) 2 else 0,
+                                            onSelected = { mode ->
+                                                listMode = mode == 1
+                                                fourColumns = mode == 2
+                                            },
+                                            modifier = Modifier.animateContentSize(alignment = Alignment.CenterEnd)
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -2,7 +2,6 @@ package com.aibook.android.feature.shelf
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import com.aibook.android.ui.design.floatingGlass
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -50,7 +49,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.CheckCircle
@@ -61,8 +59,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -113,7 +109,7 @@ import com.aibook.android.feature.importer.supportedBookMimeTypes
 import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
-import com.aibook.android.ui.design.BookLayoutSwitch
+import com.aibook.android.ui.design.ExpandableBookLayoutSwitch
 import com.aibook.android.ui.design.bookLayoutColumns
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SoftCard
@@ -263,41 +259,17 @@ fun ShelfScreen(
             shelfScroll.firstVisibleItemIndex > 0 || shelfScroll.firstVisibleItemScrollOffset >= collapseOffset
         }
     }
-    var layoutExpanded by remember { mutableStateOf(false) }
-    BackHandler(layoutExpanded) { layoutExpanded = false }
     LaunchedEffect(headerCollapsed) {
         if (headerCollapsed) showTopMenu = false
-        layoutExpanded = false
     }
     val shelfActions: @Composable () -> Unit = {
-        if (layoutExpanded) {
-            BookLayoutSwitch(
-                viewMode,
-                onSelected = {
-                    viewMode = it
-                    layoutExpanded = false
-                },
-                allowFourColumns = true,
-                compact = true
-            )
-        } else {
-            IconButton(
-                onClick = { layoutExpanded = true },
-                modifier = Modifier.size(32.dp)
-            ) {
-                val icon = when (viewMode) {
-                    1 -> Icons.AutoMirrored.Filled.ViewList
-                    2 -> Icons.Default.GridOn
-                    else -> Icons.Default.GridView
-                }
-                Icon(icon, contentDescription = "切换书架视图", modifier = Modifier.size(20.dp))
-            }
+        androidx.compose.runtime.key(showSearch) {
+            ExpandableBookLayoutSwitch(viewMode, onSelected = { viewMode = it })
         }
         Icon(
             if (showSearch) Icons.Default.Close else Icons.Default.Search,
             contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
             modifier = Modifier.clickable {
-                layoutExpanded = false
                 showSearch = !showSearch
                 if (showSearch) scope.launch { shelfScroll.scrollToItem(0) }
             }

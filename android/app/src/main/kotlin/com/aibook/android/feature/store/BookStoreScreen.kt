@@ -1,6 +1,7 @@
 package com.aibook.android.feature.store
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
+import androidx.compose.animation.animateContentSize
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -103,7 +104,7 @@ import androidx.compose.ui.unit.dp
 import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
-import com.aibook.android.ui.design.BookLayoutSwitch
+import com.aibook.android.ui.design.ExpandableBookLayoutSwitch
 import com.aibook.android.ui.design.bookLayoutColumns
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.CoverSourceBadge
@@ -226,7 +227,11 @@ fun BookStoreScreen(
                             }
                     }
                 }
-                BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
+                ExpandableBookLayoutSwitch(
+                    selectedIndex = viewMode,
+                    onSelected = { viewMode = it },
+                    modifier = Modifier.animateContentSize(alignment = Alignment.CenterEnd)
+                )
             }
         }
         actionState.message?.let { message ->
