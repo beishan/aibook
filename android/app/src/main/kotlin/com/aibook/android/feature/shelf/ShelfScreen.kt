@@ -2,6 +2,8 @@ package com.aibook.android.feature.shelf
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import com.aibook.android.ui.design.floatingGlass
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -60,6 +62,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -260,20 +263,41 @@ fun ShelfScreen(
             shelfScroll.firstVisibleItemIndex > 0 || shelfScroll.firstVisibleItemScrollOffset >= collapseOffset
         }
     }
+    var layoutExpanded by remember { mutableStateOf(false) }
+    BackHandler(layoutExpanded) { layoutExpanded = false }
     LaunchedEffect(headerCollapsed) {
         if (headerCollapsed) showTopMenu = false
+        layoutExpanded = false
     }
     val shelfActions: @Composable () -> Unit = {
-        BookLayoutSwitch(
-            viewMode,
-            onSelected = { viewMode = it },
-            allowFourColumns = true,
-            compact = true
-        )
+        if (layoutExpanded) {
+            BookLayoutSwitch(
+                viewMode,
+                onSelected = {
+                    viewMode = it
+                    layoutExpanded = false
+                },
+                allowFourColumns = true,
+                compact = true
+            )
+        } else {
+            IconButton(
+                onClick = { layoutExpanded = true },
+                modifier = Modifier.size(32.dp)
+            ) {
+                val icon = when (viewMode) {
+                    1 -> Icons.AutoMirrored.Filled.ViewList
+                    2 -> Icons.Default.GridOn
+                    else -> Icons.Default.GridView
+                }
+                Icon(icon, contentDescription = "切换书架视图", modifier = Modifier.size(20.dp))
+            }
+        }
         Icon(
             if (showSearch) Icons.Default.Close else Icons.Default.Search,
             contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
             modifier = Modifier.clickable {
+                layoutExpanded = false
                 showSearch = !showSearch
                 if (showSearch) scope.launch { shelfScroll.scrollToItem(0) }
             }
@@ -339,6 +363,7 @@ fun ShelfScreen(
                             style = MaterialTheme.typography.displaySmall
                         )
                         Row(
+                            modifier = Modifier.animateContentSize(alignment = Alignment.CenterEnd),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -466,6 +491,7 @@ fun ShelfScreen(
                 Row(
                     modifier = Modifier
                         .floatingGlass(shelfLayer, shelfPosition, compact = true)
+                        .animateContentSize(alignment = Alignment.CenterEnd)
                         .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
