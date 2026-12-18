@@ -429,7 +429,11 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                         }
                     }
                 ) { entry ->
-                    PaddedScreen(paddingValues) {
+                    PaddedScreen(
+                        paddingValues,
+                        scrollUnderBottomBar = true,
+                        scrollUnderStatusBar = true
+                    ) {
                         CloudStoreScreen(
                             layout = cloudLayout,
                             libraryId = entry.arguments?.getLong("libraryId"),
