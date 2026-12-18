@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -274,6 +275,10 @@ fun CloudStoreScreen(
                                 popupShape = panelShape
                             )
                         ) {
+                            var expandedSection by remember { mutableStateOf<String?>(null) }
+                            LaunchedEffect(filterOpen) {
+                                if (!filterOpen) expandedSection = null
+                            }
                             Column(
                                 // Bound the menu's intrinsic width before measuring the wrapping chips.
                                 Modifier.width(310.dp).padding(horizontal = 12.dp),
@@ -291,22 +296,54 @@ fun CloudStoreScreen(
                                         byTitle = false
                                     }) { Text("重置") }
                                 }
-                                Text("分类", style = MaterialTheme.typography.labelMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(categoryId == null, { categoryId = null }, label = { Text("全部") })
+                                val categoryName = categories.firstOrNull { it.id == categoryId }?.name
+                                    ?: if (categoryId == null) "全部" else "已选"
+                                DropdownMenuItem(
+                                    text = { Text("分类 · $categoryName", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    trailingIcon = { Text(if (expandedSection == "分类") "▴" else "▾") },
+                                    onClick = {
+                                        expandedSection = if (expandedSection == "分类") null else "分类"
+                                    }
+                                )
+                                if (expandedSection == "分类") {
+                                    if (categoryError) Text("分类加载失败", style = MaterialTheme.typography.labelSmall)
+                                    DropdownMenuItem(
+                                        text = { Text(if (categoryId == null) "全部 ✓" else "全部") },
+                                        onClick = {
+                                            categoryId = null
+                                            expandedSection = null
+                                        }
+                                    )
                                     categories.forEach { category ->
-                                        FilterChip(
-                                            categoryId == category.id,
-                                            { categoryId = category.id },
-                                            label = { Text(category.name, maxLines = 1) }
+                                        DropdownMenuItem(
+                                            text = { Text(category.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            trailingIcon = { if (categoryId == category.id) Text("✓") },
+                                            onClick = {
+                                                categoryId = category.id
+                                                expandedSection = null
+                                            }
                                         )
                                     }
                                 }
-                                if (categoryError) Text("分类加载失败", style = MaterialTheme.typography.labelSmall)
-                                Text("格式", style = MaterialTheme.typography.labelMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
-                                        FilterChip(format == value, { format = value }, label = { Text(value ?: "全部") })
+                                DropdownMenuItem(
+                                    text = { Text("格式 · ${format ?: "全部"}") },
+                                    trailingIcon = { Text(if (expandedSection == "格式") "▴" else "▾") },
+                                    onClick = {
+                                        expandedSection = if (expandedSection == "格式") null else "格式"
+                                    }
+                                )
+                                if (expandedSection == "格式") {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(null, "EPUB", "TXT", "PDF", "CBZ", "MOBI", "AZW3").forEach { value ->
+                                            FilterChip(
+                                                selected = format == value,
+                                                onClick = {
+                                                    format = value
+                                                    expandedSection = null
+                                                },
+                                                label = { Text(value ?: "全部") }
+                                            )
+                                        }
                                     }
                                 }
                                 Row(
