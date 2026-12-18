@@ -102,7 +102,6 @@ import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.bookLayoutColumns
-import com.aibook.android.ui.design.DesignPage
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.SoftCard
 import com.aibook.android.ui.design.SectionHeader
@@ -210,23 +209,26 @@ fun ShelfScreen(
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
+    val screenPadding = LocalFloatingBarContentPadding.current
     if (initialManagementMode && state.managementMode) {
-        ShelfBatchContent(
-            books = visibleLocalBooks,
-            selectedIds = state.selectedIds,
-            onToggle = { viewModel.toggleBookSelection(it) },
-            onSelectAll = {
-                if (allVisibleSelected) viewModel.clearSelection() else viewModel.selectAllVisible()
-            },
-            onDone = { viewModel.setManagementMode(false) },
-            onMove = { showMoveDialog = true },
-            onFavorite = { viewModel.setSelectedFavorite(!selectedFavorite) },
-            onRemove = viewModel::removeSelectedFromShelf,
-            onExportSelected = { books ->
-                booksPendingExport = books
-                exportFolderPicker.launch(null)
-            }
-        )
+        Box(Modifier.padding(top = screenPadding.calculateTopPadding())) {
+            ShelfBatchContent(
+                books = visibleLocalBooks,
+                selectedIds = state.selectedIds,
+                onToggle = { viewModel.toggleBookSelection(it) },
+                onSelectAll = {
+                    if (allVisibleSelected) viewModel.clearSelection() else viewModel.selectAllVisible()
+                },
+                onDone = { viewModel.setManagementMode(false) },
+                onMove = { showMoveDialog = true },
+                onFavorite = { viewModel.setSelectedFavorite(!selectedFavorite) },
+                onRemove = viewModel::removeSelectedFromShelf,
+                onExportSelected = { books ->
+                    booksPendingExport = books
+                    exportFolderPicker.launch(null)
+                }
+            )
+        }
         if (showMoveDialog) {
             MoveToFolderDialog(
                 folders = state.folders,
@@ -240,153 +242,170 @@ fun ShelfScreen(
         return
     }
 
-    DesignPage(
-        title = if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
-        modifier = Modifier.fillMaxSize(),
-        actions = {
-            BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
-            Icon(
-                if (showSearch) Icons.Default.Close else Icons.Default.Search,
-                contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
-                modifier = Modifier.clickable { showSearch = !showSearch }
-            )
-            if (state.managementMode) {
-                Text("完成", modifier = Modifier.clickable { viewModel.setManagementMode(false) })
-            } else {
-                Box {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = "更多",
-                        modifier = Modifier.clickable { showTopMenu = true }
-                    )
-                    DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("排序与筛选") },
-                            onClick = { showTopMenu = false; onSortClick() }
-                        )
-                        listOf("全部来源", "本地", "OPDS", "云端").forEachIndexed { index, source ->
-                            DropdownMenuItem(
-                                text = { Text(if (index == sourceFilter) "✓ $source" else source) },
-                                onClick = {
-                                    sourceFilter = index
-                                    showTopMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(
+            start = DesignTokens.PagePadding,
+            top = screenPadding.calculateTopPadding() + DesignTokens.Space16,
+            end = DesignTokens.PagePadding,
+            bottom = screenPadding.calculateBottomPadding() + DesignTokens.Space16
+        ),
+        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-        ) {
-            if (showSearch) {
-                item {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::setQuery,
-                        modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        placeholder = { Text("搜索书名或作者") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp)
+        item(key = "shelf-header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = DesignTokens.Space8),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.displaySmall
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BookLayoutSwitch(viewMode, onSelected = { viewMode = it }, allowFourColumns = true)
+                    Icon(
+                        if (showSearch) Icons.Default.Close else Icons.Default.Search,
+                        contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
+                        modifier = Modifier.clickable { showSearch = !showSearch }
                     )
-                }
-            }
-            if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
-                item {
-                    ContinueReadingHero(
-                        book = featuredBook,
-                        onReadClick = {
-                            featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
-                        }
-                    )
-                }
-            }
-            if (!state.managementMode) {
-                item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
-                if (state.folders.isNotEmpty()) {
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.folders, key = { it.id }) { folder ->
-                                Column(
-                                    modifier = Modifier.width(104.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                                        .clickable { onFolderClick(folder.id) }
-                                        .padding(10.dp)
-                                ) {
-                                    Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
+                    if (state.managementMode) {
+                        Text("完成", modifier = Modifier.clickable { viewModel.setManagementMode(false) })
+                    } else {
+                        Box {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "更多",
+                                modifier = Modifier.clickable { showTopMenu = true }
+                            )
+                            DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("排序与筛选") },
+                                    onClick = { showTopMenu = false; onSortClick() }
+                                )
+                                listOf("全部来源", "本地", "OPDS", "云端").forEachIndexed { index, source ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (index == sourceFilter) "✓ $source" else source) },
+                                        onClick = {
+                                            sourceFilter = index
+                                            showTopMenu = false
+                                        }
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-            if (state.managementMode) {
-                item {
-                    ShelfSelectionActions(
-                        state = state,
-                        books = visibleBooks,
-                        viewModel = viewModel,
-                        onMove = { showMoveDialog = true }
-                    )
-                }
-            }
-            if (state.isLoading) {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-            if (visibleBooks.isNotEmpty()) {
-                if (!state.managementMode) {
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("全部书籍", style = MaterialTheme.typography.titleLarge)
-                            TextButton(onClick = onRecentReadingClick) { Text("最近阅读") }
-                        }
-                    }
-                }
-                shelfBookItems(
-                    books = visibleBooks,
-                    viewMode = viewMode,
-                    state = state,
-                    onOpen = { book -> book.serverBookId()?.let(onRemoteBookClick) ?: onBookClick(book.id) },
-                    onSelect = { viewModel.toggleBookSelection(it.id) },
-                    onLongPress = { viewModel.beginSelection(it.id) }
+        }
+        if (showSearch) {
+            item {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = viewModel::setQuery,
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("搜索书名或作者") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp)
                 )
-                if (state.hasMore) item("load-more") {
-                    LaunchedEffect(state.visibleBooks.size) { viewModel.loadNextPage() }
-                    Spacer(Modifier.height(12.dp))
+            }
+        }
+        if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
+            item {
+                ContinueReadingHero(
+                    book = featuredBook,
+                    onReadClick = {
+                        featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
+                    }
+                )
+            }
+        }
+        if (!state.managementMode) {
+            item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
+            if (state.folders.isNotEmpty()) {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.folders, key = { it.id }) { folder ->
+                            Column(
+                                modifier = Modifier.width(104.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                    .clickable { onFolderClick(folder.id) }
+                                    .padding(10.dp)
+                            ) {
+                                Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
+                            }
+                        }
+                    }
                 }
             }
-            if (!hasBooks) {
-                item {
-                    ImportLocalBookCard(
-                        message = importState.message,
-                        isImporting = importState.isImporting,
-                        onImportClick = { picker.launch(supportedBookMimeTypes) }
-                    )
+        }
+        if (state.managementMode) {
+            item {
+                ShelfSelectionActions(
+                    state = state,
+                    books = visibleBooks,
+                    viewModel = viewModel,
+                    onMove = { showMoveDialog = true }
+                )
+            }
+        }
+        if (state.isLoading) {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    CircularProgressIndicator()
                 }
-            } else if (visibleBooks.isEmpty()) {
+            }
+        }
+        if (visibleBooks.isNotEmpty()) {
+            if (!state.managementMode) {
                 item {
-                    SoftCard(color = DesignTokens.WarmCard) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "没有匹配的书籍",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("换个关键词再试试", color = DesignTokens.SoftText)
-                        }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("全部书籍", style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = onRecentReadingClick) { Text("最近阅读") }
+                    }
+                }
+            }
+            shelfBookItems(
+                books = visibleBooks,
+                viewMode = viewMode,
+                state = state,
+                onOpen = { book -> book.serverBookId()?.let(onRemoteBookClick) ?: onBookClick(book.id) },
+                onSelect = { viewModel.toggleBookSelection(it.id) },
+                onLongPress = { viewModel.beginSelection(it.id) }
+            )
+            if (state.hasMore) item("load-more") {
+                LaunchedEffect(state.visibleBooks.size) { viewModel.loadNextPage() }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+        if (!hasBooks) {
+            item {
+                ImportLocalBookCard(
+                    message = importState.message,
+                    isImporting = importState.isImporting,
+                    onImportClick = { picker.launch(supportedBookMimeTypes) }
+                )
+            }
+        } else if (visibleBooks.isEmpty()) {
+            item {
+                SoftCard(color = DesignTokens.WarmCard) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "没有匹配的书籍",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("换个关键词再试试", color = DesignTokens.SoftText)
                     }
                 }
             }

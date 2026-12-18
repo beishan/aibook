@@ -220,7 +220,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             } else Modifier.fillMaxSize()
         ) {
             composable(Screen.Shelf.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     ShelfScreen(
                         onBookClick = { bookId ->
                             navController.navigate(Screen.BookDetail.createRoute(bookId))
@@ -241,7 +241,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ShelfList.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     ShelfScreen(
                         onBookClick = { navController.navigate(Screen.BookDetail.createRoute(it)) },
                         onReadClick = { navController.navigate(Screen.Reader.createRoute(it)) },
