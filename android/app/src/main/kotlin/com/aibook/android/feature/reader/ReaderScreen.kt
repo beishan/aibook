@@ -1,5 +1,6 @@
 package com.aibook.android.feature.reader
 
+import android.app.Activity
 import android.graphics.Typeface
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,6 +100,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -385,6 +389,17 @@ private fun ReaderMainPage(
     onAutoPlayingChange: (Boolean) -> Unit
 ) {
     val colors = readerColors(settings.theme)
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window
+    val lightStatusBar = colors.background.luminance() > 0.18f
+    DisposableEffect(window, view, lightStatusBar) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previous = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = lightStatusBar
+        onDispose {
+            if (previous != null) controller.isAppearanceLightStatusBars = previous
+        }
+    }
     var controlsVisible by remember(state.book?.id) { mutableStateOf(false) }
     var searchVisible by remember(state.book?.id) { mutableStateOf(false) }
     var searchQuery by remember(state.book?.id) { mutableStateOf("") }
@@ -448,6 +463,7 @@ private fun ReaderMainPage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .pointerInput(touchLocked, autoPlaying) {
                     if (!touchLocked) {
                         detectTapGestures {

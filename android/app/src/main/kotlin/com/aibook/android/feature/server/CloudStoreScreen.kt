@@ -436,10 +436,15 @@ fun CloudStoreScreen(
         null
     }
 
+    val screenPadding = LocalFloatingBarContentPadding.current
+    val topInset = screenPadding.calculateTopPadding()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (searching) {
             val focus = remember { FocusRequester() }
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.padding(start = 12.dp, end = 12.dp, top = topInset),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(onClick = exitSearch) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                 OutlinedTextField(
                     value = query,
@@ -453,7 +458,10 @@ fun CloudStoreScreen(
         }
         FloatingCloudStoreList(
             state = if (searching) searchScroll else browseScroll,
-            contentPadding = PaddingValues(bottom = LocalFloatingBarContentPadding.current.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                top = if (searching) 0.dp else topInset,
+                bottom = screenPadding.calculateBottomPadding()
+            ),
             floatingHeader = floatingHeader
         ) {
             if (!searching) {
@@ -609,8 +617,10 @@ private fun FloatingCloudStoreList(
         if (floatingHeader != null && headerVisible) {
             Box(
                 Modifier.offset {
-                    val header = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == CLOUD_TABS_KEY }
-                    IntOffset(0, header?.offset ?: 0)
+                    val layout = state.layoutInfo
+                    val header = layout.visibleItemsInfo.firstOrNull { it.key == CLOUD_TABS_KEY }
+                    val offset = (header?.offset ?: 0).coerceAtLeast(0) - layout.viewportStartOffset
+                    IntOffset(0, offset)
                 }
             ) {
                 floatingHeader(pageLayer, pagePosition, screenOffset)

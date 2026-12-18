@@ -4,7 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,11 +27,15 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -319,7 +329,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.Store.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     BookStoreScreen(
                         onSearchClick = { columns, sortByTitle ->
                             navController.navigate(Screen.LocalStoreSearch.createRoute(columns, sortByTitle))
@@ -392,7 +402,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 }
             }
             composable(Screen.ServerLibrary.route) {
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     CloudStoreScreen(
                         onAudiobooks = { navController.navigate("audiobooks") },
                         onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
@@ -525,7 +535,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                     navArgument("sortByTitle") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { entry ->
-                PaddedScreen(paddingValues, scrollUnderBottomBar = true) {
+                PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     LocalStoreSearchScreen(
                         listMode = entry.arguments?.getBoolean("listMode") == true,
                         gridColumns = entry.arguments?.getInt("gridColumns") ?: 3,
@@ -809,15 +819,43 @@ fun AiBookApp(initialDebugRoute: String? = null) {
 private fun PaddedScreen(
     paddingValues: PaddingValues,
     scrollUnderBottomBar: Boolean = false,
+    scrollUnderStatusBar: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val background = MaterialTheme.colorScheme.background
     if (scrollUnderBottomBar) {
-        // Read Scaffold's measured inset during layout so the viewport can extend below the glass.
-        val topPadding = Modifier.padding(top = paddingValues.calculateTopPadding())
+        val layoutDirection = LocalLayoutDirection.current
+        val topInset = paddingValues.calculateTopPadding()
+        val screenPadding = PaddingValues(
+            start = paddingValues.calculateStartPadding(layoutDirection),
+            top = if (scrollUnderStatusBar) 0.dp else topInset,
+            end = paddingValues.calculateEndPadding(layoutDirection)
+        )
         CompositionLocalProvider(LocalFloatingBarContentPadding provides paddingValues) {
-            Box(topPadding) { content() }
+            Box(
+                Modifier.fillMaxSize()
+                    .background(background)
+                    .padding(screenPadding)
+                    .consumeWindowInsets(paddingValues)
+            ) {
+                content()
+                if (scrollUnderStatusBar) {
+                    Box(
+                        Modifier.fillMaxWidth().height(topInset).background(
+                            Brush.verticalGradient(
+                                0f to background,
+                                0.7f to background.copy(alpha = 0.92f),
+                                1f to background.copy(alpha = 0f)
+                            )
+                        )
+                    )
+                }
+            }
         }
     } else {
-        Box(Modifier.padding(paddingValues)) { content() }
+        Box(
+            Modifier.fillMaxSize().background(background)
+                .padding(paddingValues).consumeWindowInsets(paddingValues)
+        ) { content() }
     }
 }

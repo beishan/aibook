@@ -127,7 +127,7 @@ fun BookStoreScreen(
     onBookClick: (String) -> Unit,
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
-    val bottomPadding = LocalFloatingBarContentPadding.current.calculateBottomPadding()
+    val screenPadding = LocalFloatingBarContentPadding.current
     val uiState by viewModel.uiState.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
     var viewMode by rememberSaveable { mutableIntStateOf(0) }
@@ -148,9 +148,9 @@ fun BookStoreScreen(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
             start = DesignTokens.PagePadding,
-            top = 10.dp,
+            top = 10.dp + screenPadding.calculateTopPadding(),
             end = DesignTokens.PagePadding,
-            bottom = 8.dp + bottomPadding
+            bottom = 8.dp + screenPadding.calculateBottomPadding()
         ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(if (listMode) 6.dp else 14.dp)
@@ -752,7 +752,7 @@ fun LocalStoreSearchScreen(
     viewModel: StoreViewModel = viewModel(factory = StoreViewModel.Factory)
 ) {
     val books by viewModel.books.collectAsState()
-    val bottomPadding = LocalFloatingBarContentPadding.current.calculateBottomPadding()
+    val screenPadding = LocalFloatingBarContentPadding.current
     var query by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val results = remember(books, query, sortByTitle) {
@@ -770,9 +770,9 @@ fun LocalStoreSearchScreen(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(
             start = DesignTokens.PagePadding,
-            top = 10.dp,
+            top = 10.dp + screenPadding.calculateTopPadding(),
             end = DesignTokens.PagePadding,
-            bottom = 8.dp + bottomPadding
+            bottom = 8.dp + screenPadding.calculateBottomPadding()
         ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(if (listMode) 6.dp else 14.dp)
