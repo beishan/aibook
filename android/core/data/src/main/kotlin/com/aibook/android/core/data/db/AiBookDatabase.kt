@@ -20,7 +20,7 @@ import com.aibook.android.core.data.security.AndroidKeystoreSecretCipher
         ReaderHighlightEntity::class,
         DownloadTaskEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class AiBookDatabase : RoomDatabase() {
@@ -45,7 +45,11 @@ abstract class AiBookDatabase : RoomDatabase() {
                     AiBookDatabase::class.java,
                     "aibook.db"
                 )
-                    .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                    .addMigrations(
+                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+                        MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance
@@ -143,6 +147,12 @@ abstract class AiBookDatabase : RoomDatabase() {
         internal val MIGRATION_17_18 = object : Migration(17, 18) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE scan_directories ADD COLUMN includeSubdirectories INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN shelfAddedAt INTEGER")
             }
         }
 

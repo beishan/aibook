@@ -33,7 +33,7 @@ interface BookDao {
             OR (:folderMode = 2 AND folderId = :folderId)
             OR (:folderMode = 3 AND favorite = 1)
           )
-        ORDER BY lastReadAt DESC, title ASC
+        ORDER BY lastReadAt DESC, COALESCE(shelfAddedAt, importedAt) DESC, title COLLATE NOCASE ASC
         LIMIT :limit OFFSET :offset
     """)
     fun observeShelvedPage(query: String, folderMode: Int, folderId: String?, limit: Int, offset: Int): Flow<List<BookEntity>>
@@ -83,11 +83,23 @@ interface BookDao {
     @Query("UPDATE books SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
 
-    @Query("UPDATE books SET shelved = :shelved WHERE id = :id")
-    suspend fun setShelved(id: String, shelved: Boolean)
+    @Query("""
+        UPDATE books SET shelved = :shelved, shelfAddedAt = CASE
+            WHEN :shelved = 0 THEN NULL WHEN shelved = 0 THEN :changedAt ELSE shelfAddedAt END
+        WHERE id = :id
+    """)
+    suspend fun setShelved(id: String, shelved: Boolean, changedAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE books SET remoteBookId = :remoteBookId, source = :source, shelved = :shelved WHERE id = :id")
-    suspend fun linkRemoteBook(id: String, remoteBookId: Long, source: String, shelved: Boolean)
+    @Query("""
+        UPDATE books SET remoteBookId = :remoteBookId, source = :source, shelved = :shelved,
+            shelfAddedAt = CASE
+                WHEN :shelved = 0 THEN NULL WHEN shelved = 0 THEN :changedAt ELSE shelfAddedAt END
+        WHERE id = :id
+    """)
+    suspend fun linkRemoteBook(
+        id: String, remoteBookId: Long, source: String, shelved: Boolean,
+        changedAt: Long = System.currentTimeMillis()
+    )
 
     @Query("UPDATE books SET visibleInStore = :visibleInStore WHERE id = :id")
     suspend fun setStoreVisible(id: String, visibleInStore: Boolean)

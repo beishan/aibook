@@ -31,6 +31,18 @@ class ShelfBookSorterTest {
         assertEquals(listOf("Alpha", "Zoo"), sorted.map { it.title })
     }
 
+    @Test
+    fun unreadBooksUseShelfAdditionTimeAndFallBackToImportTime() {
+        val books = listOf(
+            book("z", "新导入"),
+            book("a", "旧文件刚加入书架").copy(shelfAddedAt = Instant.ofEpochMilli(200))
+        )
+
+        val sorted = ShelfBookSorter.sort(books, ShelfSortOption.RECENT_READ)
+
+        assertEquals(listOf("旧文件刚加入书架", "新导入"), sorted.map { it.title })
+    }
+
     private fun book(
         id: String,
         title: String,

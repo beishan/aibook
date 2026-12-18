@@ -307,6 +307,7 @@ object LocalBackupManager {
         .put("rating", rating).put("tags", tags).put("format", format).put("uri", "")
         .put("sha256", sha256).put("folderId", folderId).put("status", status)
         .put("favorite", favorite).put("importedAt", importedAt).put("lastReadAt", lastReadAt)
+        .put("shelfAddedAt", shelfAddedAt)
         .put("readingDurationSeconds", readingDurationSeconds).put("progressPercent", progressPercent)
         .put("progressChapterHref", progressChapterHref).put("progressChapterTitle", progressChapterTitle)
         .put("progressChapterIndex", progressChapterIndex).put("progressLineIndex", progressLineIndex)
@@ -324,6 +325,7 @@ object LocalBackupManager {
             sha256 = optStringOrNull("sha256"), folderId = optStringOrNull("folderId"),
             status = optString("status", "UNREAD"), favorite = optBoolean("favorite"),
             importedAt = optLong("importedAt", System.currentTimeMillis()), lastReadAt = optLongOrNull("lastReadAt"),
+            shelfAddedAt = optLongOrNull("shelfAddedAt"),
             readingDurationSeconds = optLong("readingDurationSeconds"), progressPercent = optDouble("progressPercent", 0.0).toFloat(),
             progressChapterHref = optStringOrNull("progressChapterHref"), progressChapterTitle = optStringOrNull("progressChapterTitle"),
             progressChapterIndex = optIntOrNull("progressChapterIndex"), progressLineIndex = optIntOrNull("progressLineIndex"),

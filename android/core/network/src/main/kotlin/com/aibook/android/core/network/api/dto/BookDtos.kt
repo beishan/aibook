@@ -34,7 +34,8 @@ data class BookDTO(
     val sourceSiteName: String? = null,
     val chapterCount: Int? = null,
     val coverHidden: Boolean? = null,
-    val onShelf: Boolean? = null
+    val onShelf: Boolean? = null,
+    val shelfAddedAt: String? = null
 )
 
 @Serializable

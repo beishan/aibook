@@ -347,15 +347,18 @@ class BookRepository(
 
         val existing = bookDao.getBySha256(sha256)
         if (existing != null) {
+            val joinedShelf = shelved && !existing.shelved
+            val changedAt = System.currentTimeMillis()
             if (remoteBookId != null) {
-                bookDao.linkRemoteBook(existing.id, remoteBookId, source, existing.shelved || shelved)
-            } else if (shelved && !existing.shelved) {
-                bookDao.setShelved(existing.id, true)
+                bookDao.linkRemoteBook(existing.id, remoteBookId, source, existing.shelved || shelved, changedAt)
+            } else if (joinedShelf) {
+                bookDao.setShelved(existing.id, true, changedAt)
             }
             val linkedExisting = existing.copy(
                 source = if (remoteBookId != null) source else existing.source,
                 remoteBookId = remoteBookId ?: existing.remoteBookId,
-                shelved = existing.shelved || shelved
+                shelved = existing.shelved || shelved,
+                shelfAddedAt = if (joinedShelf) changedAt else existing.shelfAddedAt
             )
             if (remoteBookId == null && !existing.visibleInStore) {
                 bookDao.restoreStoreVisibility(existing.id)

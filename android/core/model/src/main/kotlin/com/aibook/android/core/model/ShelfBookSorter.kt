@@ -13,11 +13,11 @@ object ShelfBookSorter {
         return when (option) {
             ShelfSortOption.RECENT_READ -> books.sortedWith(
                 compareByDescending<LocalBook> { it.lastReadAt }
-                    .thenByDescending { it.importedAt }
+                    .thenByDescending { it.shelfAddedAt ?: it.importedAt }
                     .thenBy { it.title.lowercase() }
             )
             ShelfSortOption.IMPORTED_AT -> books.sortedWith(
-                compareByDescending<LocalBook> { it.importedAt }
+                compareByDescending<LocalBook> { it.shelfAddedAt ?: it.importedAt }
                     .thenBy { it.title.lowercase() }
             )
             ShelfSortOption.TITLE -> books.sortedBy { it.title.lowercase() }

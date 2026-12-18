@@ -156,14 +156,38 @@ class AiBookDatabaseMigrationTest {
         }
     }
 
-    private fun SupportSQLiteDatabase.insertExistingBook() {
+    @Test
+    fun migration18To19_preservesShelvedBooksAndFallsBackToImportTime() {
+        migrationHelper.createDatabase(TEST_DATABASE, 18).use { it.insertExistingBook(hasTags = true) }
+
+        migrationHelper.runMigrationsAndValidate(
+            TEST_DATABASE,
+            19,
+            true,
+            AiBookDatabase.MIGRATION_18_19
+        ).use { migrated ->
+            migrated.query(
+                "SELECT shelved, shelfAddedAt, COALESCE(shelfAddedAt, importedAt) FROM books WHERE id = ?",
+                arrayOf(EXISTING_BOOK_ID)
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+                assertTrue(cursor.isNull(1))
+                assertEquals(1_700_000_000_000L, cursor.getLong(2))
+            }
+        }
+    }
+
+    private fun SupportSQLiteDatabase.insertExistingBook(hasTags: Boolean = false) {
+        val tagsColumn = if (hasTags) ", tags" else ""
+        val tagsValue = if (hasTags) ", ''" else ""
         execSQL(
             """
             INSERT INTO books (
                 id, title, format, uri, status, favorite, importedAt,
                 readingDurationSeconds, progressPercent, progressChapterIndex,
-                progressScrollOffset, source, shelved, visibleInStore
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                progressScrollOffset, source, shelved, visibleInStore${tagsColumn}
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${tagsValue})
             """.trimIndent(),
             arrayOf<Any>(
                 EXISTING_BOOK_ID,

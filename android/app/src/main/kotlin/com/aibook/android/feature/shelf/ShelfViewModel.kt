@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 data class ShelfUiState(
     val books: List<LocalBook> = emptyList(),
@@ -455,6 +457,11 @@ class ShelfViewModel(
                             source = "SERVER",
                             remoteBookId = remoteId,
                             importedAt = Instant.EPOCH,
+                            shelfAddedAt = book.shelfAddedAt?.let { value ->
+                                runCatching {
+                                    LocalDateTime.parse(value).atZone(ZoneId.systemDefault()).toInstant()
+                                }.getOrNull()
+                            },
                             lastReadAt = shelf.lastReadAtByBookId[remoteId]?.let { value ->
                                 runCatching { Instant.parse(value) }.getOrNull()
                             },

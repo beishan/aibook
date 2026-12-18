@@ -41,5 +41,6 @@ data class BookEntity(
     val source: String = "LOCAL",
     val remoteBookId: Long? = null,
     val shelved: Boolean = false,
-    val visibleInStore: Boolean = true
+    val visibleInStore: Boolean = true,
+    val shelfAddedAt: Long? = null
 )

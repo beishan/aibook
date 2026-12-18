@@ -57,7 +57,8 @@ data class LocalBook(
     val source: String = "LOCAL",
     val remoteBookId: Long? = null,
     val category: String? = null,
-    val remoteFormat: String? = null
+    val remoteFormat: String? = null,
+    val shelfAddedAt: Instant? = null
 )
 
 data class ShelfFolder(
