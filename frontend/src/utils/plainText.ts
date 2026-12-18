@@ -10,9 +10,10 @@ export const separators = [
   { label: '自定义', value: 'custom' },
 ]
 
-export function splitNames(text: string, delimiter: string) {
-  if (!delimiter) return []
-  const separator = delimiter === '\r\n' ? /\r\n|\r|\n/ : delimiter
+export function splitNames(text: string, delimiter: string | null) {
+  if (delimiter === '') return []
+  // 自动模式保留名称内的空格和分类路径中的斜杠。
+  const separator = delimiter === '\r\n' ? /[\r\n]+/ : delimiter ?? /[,，;；、\r\n\t]+/
   return text.split(separator).map(name => name.trim()).filter(Boolean)
 }
 

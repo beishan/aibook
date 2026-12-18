@@ -94,6 +94,18 @@ const tagImport = importSetup('标签')
 tagImport.open()
 tagImport.text.value = 'A\r\n B \rC\n\n'
 assert.deepEqual(tagImport.names.value, ['A', 'B', 'C'])
+assert.ok(!utils.separators.some(option => option.value === 'auto'))
+tagImport.separator.value = 'auto'
+tagImport.text.value = ' 科幻,历史；\r\n，文学、 传记;\tScience Fiction\r随笔\n\n'
+assert.deepEqual(tagImport.names.value, ['科幻', '历史', '文学', '传记', 'Science Fiction', '随笔'])
+tagImport.text.value = '，；\r\n,、\t'
+assert.equal(tagImport.canImport.value, false)
+tagImport.separator.value = 'custom'
+tagImport.custom.value = 'auto'
+tagImport.text.value = '甲，乙auto丙'
+assert.deepEqual(tagImport.names.value, ['甲，乙', '丙'])
+tagImport.separator.value = '\r\n'
+assert.deepEqual(tagImport.names.value, ['甲，乙auto丙'])
 for (const { value } of utils.separators) {
   tagImport.separator.value = value
   tagImport.custom.value = '.*'
@@ -119,6 +131,11 @@ assert.equal(refreshed, 1)
 const categoryImport = importSetup('分类')
 categoryImport.open()
 categoryImport.paths.value = true
+categoryImport.separator.value = 'auto'
+const mixed = new File(['文学 / 小说，文学 / 诗歌;\r\n外语 / New York'], '混合分类.txt')
+await select(categoryImport, mixed)
+assert.deepEqual(categoryImport.names.value, ['文学 / 小说', '文学 / 诗歌', '外语 / New York'])
+assert.equal(categoryImport.canImport.value, true)
 categoryImport.separator.value = ' '
 await select(categoryImport, new File([file], '分类.txt'))
 assert.equal(categoryImport.canImport.value, false)

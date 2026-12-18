@@ -28,6 +28,7 @@
       />
       <el-select v-model="separator" aria-label="分隔符" :disabled="busy">
         <template #prefix>分隔符</template>
+        <el-option label="自动识别（混合分隔符）" value="auto" />
         <el-option
           v-for="option in separators"
           :key="option.label"
@@ -35,6 +36,9 @@
           :value="option.value"
         />
       </el-select>
+      <p v-if="separator === 'auto'">
+        可混用中英文逗号、分号、顿号、换行和制表符。名称里含这些符号时，请手动选择分隔符。
+      </p>
       <el-input
         v-if="separator === 'custom'"
         v-model="custom"
@@ -87,7 +91,7 @@ const saving = ref(false)
 const busy = computed(() => reading.value || saving.value)
 const notice = ref('')
 const delimiter = computed(() => separator.value === 'custom' ? custom.value : separator.value)
-const names = computed(() => splitNames(text.value, delimiter.value))
+const names = computed(() => splitNames(text.value, separator.value === 'auto' ? null : delimiter.value))
 const fileError = ref('')
 const conflict = computed(() => paths.value && delimiter.value && ' / '.includes(delimiter.value)
   ? '分隔符与分类路径冲突，请改用回车换行或其他符号。'
