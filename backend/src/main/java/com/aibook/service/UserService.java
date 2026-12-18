@@ -179,6 +179,14 @@ public class UserService implements UserDetailsService {
             requireAllowed("主题", request.getTheme(), WEB_THEMES);
             user.setWebTheme(request.getTheme());
         }
+        if (request.getAndroidCloudViewMode() != null) {
+            requireAllowed(
+                    "安卓云端书城显示方式",
+                    request.getAndroidCloudViewMode(),
+                    LIBRARY_VIEW_MODES);
+            user.setAndroidCloudViewMode(request.getAndroidCloudViewMode());
+        }
+
         if (request.getLibraryViewMode() != null) {
             requireAllowed(
                     "书库显示方式",
@@ -400,6 +408,7 @@ public class UserService implements UserDetailsService {
                 .macos26ThemeColor(defaultIfBlank(
                         user.getMacos26ThemeColor(), DEFAULT_MACOS26_THEME_COLOR))
                 .themeBackgrounds(readThemeBackgrounds(user.getThemeBackgroundSettings()))
+                .androidCloudViewMode(user.getAndroidCloudViewMode())
                 .libraryViewMode(user.getLibraryViewMode())
                 .libraryPageSize(cardPageSize)
                 .libraryCardPageSize(cardPageSize)

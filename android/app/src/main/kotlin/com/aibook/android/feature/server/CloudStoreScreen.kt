@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -112,7 +114,8 @@ private data class CloudContent(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun CloudStoreScreen(
+internal fun CloudStoreScreen(
+    layout: CloudLayout,
     onConnect: () -> Unit,
     onBook: (Long) -> Unit,
     onBookList: (Long) -> Unit,
@@ -138,8 +141,17 @@ fun CloudStoreScreen(
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var tagId by rememberSaveable(serverUrl, accountName) { mutableStateOf<Long?>(null) }
     var byTitle by rememberSaveable { mutableStateOf(false) }
-    var listMode by rememberSaveable { mutableStateOf(false) }
-    var fourColumns by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(layout, loggedIn) {
+        if (loggedIn == true && !layout.initialized) {
+            try {
+                layout.restore(repository.personalLibraries().cloudView())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the default layout and retry when the screen is reopened.
+            }
+        }
+    }
     var filterOpen by remember { mutableStateOf(false) }
     var globalListTitle by remember(globalListId) { mutableStateOf<String?>(null) }
     var library by remember(libraryId, loggedIn, serverUrl, accountName) { mutableStateOf<PersonalLibrary?>(null) }
@@ -425,11 +437,8 @@ fun CloudStoreScreen(
                                     }
                                     key(filterOpen) {
                                         ExpandableBookLayoutSwitch(
-                                            selectedIndex = if (listMode) 1 else if (fourColumns) 2 else 0,
-                                            onSelected = { mode ->
-                                                listMode = mode == 1
-                                                fourColumns = mode == 2
-                                            },
+                                            selectedIndex = layout.index,
+                                            onSelected = layout::select,
                                             modifier = Modifier.animateContentSize(alignment = Alignment.CenterEnd)
                                         )
                                     }
@@ -437,6 +446,12 @@ fun CloudStoreScreen(
                             }
                         }
                     }
+                } else {
+                    ExpandableBookLayoutSwitch(
+                        selectedIndex = layout.index,
+                        onSelected = layout::select,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
                 }
             }
         }
@@ -497,6 +512,9 @@ fun CloudStoreScreen(
                             }
                         }
                         if (loggedIn == true) {
+                            if (!showTabs) {
+                                ExpandableBookLayoutSwitch(layout.index, layout::select)
+                            }
                             onEditBookList?.let { action -> TextButton(onClick = action) { Text("编辑") } }
                             onAudiobooks?.let { action -> TextButton(onClick = action) { Text("听书") } }
                             IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "搜索") }
@@ -525,7 +543,12 @@ fun CloudStoreScreen(
                         item { TextButton(onClick = onCreateList) { Text("新建书单") } }
                     }
                     if (data.collections.isNotEmpty()) {
-                        collectionRows(data.collections, grid = libraryId == null && tab == 3, repository = repository) { collection ->
+                        collectionRows(
+                            data.collections,
+                            columns = layout.columns,
+                            repository = repository,
+                            showArtwork = libraryId == null && tab == 3
+                        ) { collection ->
                             when {
                                 libraryId != null -> onLibraryList(libraryId, collection.id)
                                 tab == 3 -> onLibrary(collection.id)
@@ -538,20 +561,19 @@ fun CloudStoreScreen(
                             .forEach { (label, books) ->
                                 if (books.isNotEmpty()) {
                                     item { Text(label, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium) }
-                                    bookRows(books, false, repository::resolveCoverUrl, onBook)
+                                    bookRows(books, layout.columns, repository::resolveCoverUrl, onBook)
                                 }
                             }
                         if (home.lists.isNotEmpty() && libraryId != null) {
                             item { Text("推荐书单", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium) }
-                            collectionRows(home.lists, grid = false, repository = repository) {
+                            collectionRows(home.lists, layout.columns, repository) {
                                 onLibraryList(libraryId, it.id)
                             }
                         }
                     }
                     bookRows(
                         data.books,
-                        listMode = libraryId == null && (tab == 1 || listMode),
-                        gridColumns = if (libraryId == null && fourColumns) 4 else 3,
+                        columns = layout.columns,
                         cover = repository::resolveCoverUrl,
                         onBook = onBook
                     )
@@ -667,12 +689,11 @@ private suspend fun loadCloudContent(
 
 private fun LazyListScope.bookRows(
     books: List<BookDTO>,
-    listMode: Boolean,
+    columns: Int,
     cover: (String?) -> String?,
-    onBook: (Long) -> Unit,
-    gridColumns: Int = 3
+    onBook: (Long) -> Unit
 ) {
-    val columns = if (listMode) 1 else gridColumns
+    val listMode = columns == 1
     items(books.chunked(columns)) { row ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -719,26 +740,54 @@ private fun LazyListScope.bookRows(
 
 private fun LazyListScope.collectionRows(
     collections: List<PersonalLibrary>,
-    grid: Boolean,
+    columns: Int,
     repository: ServerRepository,
+    showArtwork: Boolean = false,
     onClick: (PersonalLibrary) -> Unit
 ) {
-    items(collections.chunked(if (grid) 2 else 1)) { row ->
+    val grid = columns > 1
+    items(collections.chunked(columns)) { row ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             row.forEach { collection ->
-                SoftCard(Modifier.weight(1f).clickable { onClick(collection) }) {
-                    if (grid) LibraryArtwork(collection, repository)
-                    Text(collection.name, fontWeight = FontWeight.Bold)
+                SoftCard(
+                    modifier = Modifier.weight(1f).clickable { onClick(collection) },
+                    contentPadding = if (grid) 6.dp else 16.dp,
+                    elevation = 0.dp
+                ) {
+                    if (grid) {
+                        if (showArtwork) {
+                            LibraryArtwork(collection, repository, compact = true)
+                        } else {
+                            Box(
+                                Modifier.fillMaxWidth().height(82.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.LibraryBooks,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        collection.name,
+                        fontWeight = FontWeight.Bold,
+                        minLines = if (grid) 2 else 1,
+                        maxLines = if (grid) 2 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text("${collection.bookCount} 本", color = DesignTokens.SoftText)
-                    collection.description?.takeIf(String::isNotBlank)?.let {
+                    collection.description?.takeIf { !grid && it.isNotBlank() }?.let {
                         Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            if (grid && row.size == 1) Spacer(Modifier.weight(1f))
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -748,7 +797,8 @@ private fun LibraryArtwork(
     library: PersonalLibrary,
     repository: ServerRepository,
     modifier: Modifier = Modifier,
-    height: Int = 82
+    height: Int = 82,
+    compact: Boolean = false
 ) {
     var bytes by remember(library.id, library.config?.coverImage) { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(library.id, library.config?.coverImage) {
@@ -772,10 +822,12 @@ private fun LibraryArtwork(
     Box(
         modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(10.dp))
             .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.55f)))),
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = if (compact) Alignment.Center else Alignment.CenterStart
     ) {
         if (bytes != null) {
             AsyncImage(bytes, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (compact) {
+            Icon(Icons.Default.LocalLibrary, contentDescription = null, tint = Color.White)
         } else {
             Text(library.name, Modifier.padding(horizontal = 12.dp), color = Color.White, fontWeight = FontWeight.Bold)
         }

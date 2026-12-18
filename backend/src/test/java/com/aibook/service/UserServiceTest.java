@@ -444,6 +444,26 @@ class UserServiceTest {
 
 
     @Test
+    void androidCloudViewIsIndependentOfWebLayout() {
+        UserRepository repository = mock(UserRepository.class);
+        User reader = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(reader));
+        when(repository.save(reader)).thenReturn(reader);
+        UserService service = new UserService(repository);
+
+        for (String mode : new String[] {"card", "compact-card", "list"}) {
+            service.updatePreferences("reader",
+                    UserPreferencesDTO.builder().androidCloudViewMode(mode).build());
+            service.updatePreferences("reader",
+                    UserPreferencesDTO.builder().libraryViewMode("list").build());
+            assertEquals(mode, service.getPreferences("reader").getAndroidCloudViewMode());
+            assertEquals("list", service.getPreferences("reader").getLibraryViewMode());
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidCloudViewMode("unknown").build()));
+    }
+
+    @Test
     void persistsTrialViewModeAndPreservesItOnUnrelatedPartialUpdate() {
         UserRepository repository = mock(UserRepository.class);
         User user = User.builder().username("reader").build();

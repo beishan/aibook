@@ -75,6 +75,7 @@ import com.aibook.android.feature.store.StoreCategoryScreen
 import com.aibook.android.feature.store.StoreSearchScreen
 import com.aibook.android.feature.store.LocalStoreSearchScreen
 import com.aibook.android.feature.server.CloudStoreScreen
+import com.aibook.android.feature.server.rememberCloudLayout
 import com.aibook.android.feature.server.ServerLibrarySection
 import com.aibook.android.feature.server.BookListEditorScreen
 import com.aibook.android.feature.server.BackendBookDetailScreen
@@ -106,6 +107,7 @@ private val bottomNavigationItems = bottomTabs.map { FloatingNavigationItem(it.l
 @Composable
 fun AiBookApp(initialDebugRoute: String? = null) {
     val navController = rememberNavController()
+    val cloudLayout = rememberCloudLayout()
     val scanViewModel: ScanDirectoryViewModel = viewModel(factory = ScanDirectoryViewModel.Factory)
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -404,6 +406,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
             composable(Screen.ServerLibrary.route) {
                 PaddedScreen(paddingValues, scrollUnderBottomBar = true, scrollUnderStatusBar = true) {
                     CloudStoreScreen(
+                        layout = cloudLayout,
                         onAudiobooks = { navController.navigate("audiobooks") },
                         onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },
                         onBook = { navController.navigate(Screen.RemoteBookDetail.createRoute(it)) },
@@ -428,6 +431,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 ) { entry ->
                     PaddedScreen(paddingValues) {
                         CloudStoreScreen(
+                            layout = cloudLayout,
                             libraryId = entry.arguments?.getLong("libraryId"),
                             libraryListId = entry.arguments?.takeIf { it.containsKey("listId") }?.getLong("listId"),
                             onBack = { navController.popBackStack() },
@@ -481,6 +485,7 @@ fun AiBookApp(initialDebugRoute: String? = null) {
                 PaddedScreen(paddingValues) {
                     val listId = entry.arguments?.getLong("listId") ?: return@PaddedScreen
                     CloudStoreScreen(
+                        layout = cloudLayout,
                         globalListId = listId,
                         onBack = { navController.popBackStack() },
                         onConnect = { navController.navigate(Screen.SyncConnectionSettings.route) },

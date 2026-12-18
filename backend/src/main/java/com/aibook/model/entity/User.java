@@ -203,8 +203,16 @@ public class User implements UserDetails {
         preference().setThemeBackgroundSettings(value);
     }
 
+    public String getAndroidCloudViewMode() {
+        return preference().getAndroidCloudViewMode();
+    }
+
     public String getLibraryViewMode() {
         return preference().getLibraryViewMode();
+    }
+
+    public void setAndroidCloudViewMode(String value) {
+        preference().setAndroidCloudViewMode(value);
     }
 
     public void setLibraryViewMode(String value) {

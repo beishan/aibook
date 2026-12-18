@@ -61,6 +61,8 @@ public class UserPreference {
     @Column(name = "theme_background_settings", columnDefinition = "TEXT")
     private String themeBackgroundSettings;
 
+    @Column(name = "android_cloud_view_mode")
+    private String androidCloudViewMode;
     @Column(name = "library_view_mode")
     private String libraryViewMode;
     @Column(name = "library_page_size")
