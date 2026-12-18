@@ -20,7 +20,7 @@ export function captureBookCoverVisibility(payload: unknown) {
         ? item.bookId : item.id
       changes[String(bookId)] = item.coverHidden as boolean | null
     }
-    for (const key of ['content', 'books', 'book', 'results', 'items', 'groups']) {
+    for (const key of ['content', 'books', 'book', 'results', 'items', 'groups', 'rows']) {
       if (item[key] != null) visit(item[key])
     }
   }

@@ -91,6 +91,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/HomeView.vue'),
       },
       {
+        path: 'curation',
+        name: 'Curation',
+        component: () => import('@/views/CurationView.vue'),
+      },
+      {
         path: 'books',
         name: 'Books',
         component: () => import('@/views/BooksView.vue'),

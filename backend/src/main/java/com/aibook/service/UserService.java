@@ -504,7 +504,7 @@ public class UserService implements UserDetailsService {
     }
 
     private static List<String> defaultNavigationMenuOrder() {
-        return List.of("/", "/books", "/tools", "/shelf", "/libraries", "/recommendations",
+        return List.of("/", "/books", "/curation", "/tools", "/shelf", "/libraries", "/recommendations",
                 "/crawler", "/statistics", "/settings");
     }
 

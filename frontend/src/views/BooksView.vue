@@ -26,6 +26,7 @@
           </button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item @click="$router.push('/curation')">书库整理</el-dropdown-item>
               <el-dropdown-item
                 :title="allBookCoversHidden ? '默认显示书籍封面，单书设置优先' : '默认隐藏书籍封面，单书设置优先'"
                 @click="toggleAllBookCovers"

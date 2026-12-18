@@ -145,6 +145,7 @@ const showDropdown = ref(false)
 const baseMenuItems = [
   { path: '/', icon: '🏠', title: '首页' },
   { path: '/books', icon: '📚', title: '书库' },
+  { path: '/curation', icon: '🗂️', title: '书库整理' },
   { path: '/rewrite', icon: '✎', title: '重写' },
   { path: '/shelf', icon: '📖', title: '书架' },
   { path: '/libraries', icon: '🏛️', title: '图书馆' },

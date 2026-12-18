@@ -182,6 +182,7 @@ const showMobileMenu = ref(false)
 const baseMenuItems = [
   { path: '/', icon: House, title: '首页' },
   { path: '/books', icon: Collection, title: '书库' },
+  { path: '/curation', icon: EditPen, title: '书库整理' },
   { path: '/rewrite', icon: EditPen, title: '书籍重写' },
   { path: '/shelf', icon: Reading, title: '书架' },
   { path: '/libraries', icon: Collection, title: '图书馆' },

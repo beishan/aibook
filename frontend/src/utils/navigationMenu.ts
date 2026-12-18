@@ -1,6 +1,7 @@
 export const navigationMenuOptions = [
   { path: '/', title: '首页' },
   { path: '/books', title: '书库' },
+  { path: '/curation', title: '书库整理' },
   { path: '/tools', title: '工具（内容修复、重写、格式转换）' },
   { path: '/shelf', title: '书架' },
   { path: '/libraries', title: '图书馆' },
