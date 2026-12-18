@@ -216,7 +216,7 @@ internal fun BoxScope.BookCoverLabels(
     leadingBadge: (@Composable () -> Unit)? = null,
     trailingBadge: (@Composable () -> Unit)? = null
 ) {
-    val authorLabel = author?.trim()?.takeIf(String::isNotEmpty)
+    val authorLabel = author?.trim()?.takeIf { it.isNotEmpty() && it != "未知作者" }
     val formatLabel = format?.trim()?.takeIf(String::isNotEmpty)
     val categoryLabel = category?.trim()?.takeIf { it.isNotEmpty() && !it.equals(formatLabel, ignoreCase = true) }
 
