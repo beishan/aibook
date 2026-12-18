@@ -1,6 +1,13 @@
 package com.aibook.android.feature.shelf
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
+import com.aibook.android.ui.design.floatingGlass
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import android.content.Context
 import android.content.ContentResolver
 import android.net.Uri
@@ -256,184 +263,214 @@ fun ShelfScreen(
     LaunchedEffect(headerCollapsed) {
         if (headerCollapsed) showTopMenu = false
     }
-    LazyColumn(
-        state = shelfScroll,
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(
-            start = DesignTokens.PagePadding,
-            end = DesignTokens.PagePadding,
-            bottom = screenPadding.calculateBottomPadding() + DesignTokens.Space16
-        ),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
-    ) {
-        stickyHeader(key = "shelf-header") {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(top = screenPadding.calculateTopPadding())
-                    .background(MaterialTheme.colorScheme.background)
-                    .height(48.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!headerCollapsed) {
-                    Text(
-                        if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.displaySmall
+    val shelfActions: @Composable () -> Unit = {
+        BookLayoutSwitch(
+            viewMode,
+            onSelected = { viewMode = it },
+            allowFourColumns = true,
+            compact = true
+        )
+        Icon(
+            if (showSearch) Icons.Default.Close else Icons.Default.Search,
+            contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
+            modifier = Modifier.clickable {
+                showSearch = !showSearch
+                if (showSearch) scope.launch { shelfScroll.scrollToItem(0) }
+            }
+        )
+        if (state.managementMode) {
+            Text("完成", modifier = Modifier.clickable { viewModel.setManagementMode(false) })
+        } else if (!headerCollapsed) {
+            Box {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "更多",
+                    modifier = Modifier.clickable { showTopMenu = true }
+                )
+                DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("排序与筛选") },
+                        onClick = { showTopMenu = false; onSortClick() }
                     )
+                    listOf("全部来源", "本地", "OPDS", "云端").forEachIndexed { index, source ->
+                        DropdownMenuItem(
+                            text = { Text(if (index == sourceFilter) "✓ $source" else source) },
+                            onClick = {
+                                sourceFilter = index
+                                showTopMenu = false
+                            }
+                        )
+                    }
                 }
+            }
+        }
+    }
+    val shelfLayer = rememberGraphicsLayer()
+    val shelfPosition = remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = shelfScroll,
+            modifier = Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .onGloballyPositioned { shelfPosition.value = it.positionInRoot() }
+                .drawWithContent {
+                    shelfLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(shelfLayer)
+                },
+            contentPadding = PaddingValues(
+                start = DesignTokens.PagePadding,
+                end = DesignTokens.PagePadding,
+                bottom = screenPadding.calculateBottomPadding() + DesignTokens.Space16
+            ),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
+        ) {
+            item(key = "shelf-header") {
                 Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(top = screenPadding.calculateTopPadding())
+                        .height(48.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BookLayoutSwitch(
-                        viewMode,
-                        onSelected = { viewMode = it },
-                        allowFourColumns = true,
-                        compact = true
+                    if (!headerCollapsed) {
+                        Text(
+                            if (state.managementMode) "已选 ${state.selectedIds.size} 本" else "我的书架",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.displaySmall
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            shelfActions()
+                        }
+                    }
+                }
+            }
+            if (showSearch) {
+                item {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text("搜索书名或作者") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp)
                     )
-                    Icon(
-                        if (showSearch) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = if (showSearch) "关闭搜索" else "搜索书架",
-                        modifier = Modifier.clickable {
-                            showSearch = !showSearch
-                            if (showSearch) scope.launch { shelfScroll.scrollToItem(0) }
+                }
+            }
+            if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
+                item {
+                    ContinueReadingHero(
+                        book = featuredBook,
+                        onReadClick = {
+                            featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
                         }
                     )
-                    if (state.managementMode) {
-                        Text("完成", modifier = Modifier.clickable { viewModel.setManagementMode(false) })
-                    } else if (!headerCollapsed) {
-                        Box {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "更多",
-                                modifier = Modifier.clickable { showTopMenu = true }
-                            )
-                            DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("排序与筛选") },
-                                    onClick = { showTopMenu = false; onSortClick() }
-                                )
-                                listOf("全部来源", "本地", "OPDS", "云端").forEachIndexed { index, source ->
-                                    DropdownMenuItem(
-                                        text = { Text(if (index == sourceFilter) "✓ $source" else source) },
-                                        onClick = {
-                                            sourceFilter = index
-                                            showTopMenu = false
-                                        }
-                                    )
+                }
+            }
+            if (!state.managementMode) {
+                item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
+                if (state.folders.isNotEmpty()) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.folders, key = { it.id }) { folder ->
+                                Column(
+                                    modifier = Modifier.width(104.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                        .clickable { onFolderClick(folder.id) }
+                                        .padding(10.dp)
+                                ) {
+                                    Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        if (showSearch) {
-            item {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("搜索书名或作者") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
-            }
-        }
-        if (showContinueReadingCards && featuredBook != null && !state.managementMode) {
-            item {
-                ContinueReadingHero(
-                    book = featuredBook,
-                    onReadClick = {
-                        featuredBook.serverBookId()?.let(onRemoteReadClick) ?: onReadClick(featuredBook.id)
-                    }
-                )
-            }
-        }
-        if (!state.managementMode) {
-            item { SectionHeader("文件夹", "查看全部 ›", onFoldersClick) }
-            if (state.folders.isNotEmpty()) {
+            if (state.managementMode) {
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.folders, key = { it.id }) { folder ->
-                            Column(
-                                modifier = Modifier.width(104.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                                    .clickable { onFolderClick(folder.id) }
-                                    .padding(10.dp)
-                            ) {
-                                Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${state.folderCounts[folder.id] ?: 0} 本", color = DesignTokens.SoftText)
-                            }
+                    ShelfSelectionActions(
+                        state = state,
+                        books = visibleBooks,
+                        viewModel = viewModel,
+                        onMove = { showMoveDialog = true }
+                    )
+                }
+            }
+            if (state.isLoading) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+            if (visibleBooks.isNotEmpty()) {
+                if (!state.managementMode) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("全部书籍", style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = onRecentReadingClick) { Text("最近阅读") }
+                        }
+                    }
+                }
+                shelfBookItems(
+                    books = visibleBooks,
+                    viewMode = viewMode,
+                    state = state,
+                    onOpen = { book -> book.serverBookId()?.let(onRemoteBookClick) ?: onBookClick(book.id) },
+                    onSelect = { viewModel.toggleBookSelection(it.id) },
+                    onLongPress = { viewModel.beginSelection(it.id) }
+                )
+                if (state.hasMore) item("load-more") {
+                    LaunchedEffect(state.visibleBooks.size) { viewModel.loadNextPage() }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            if (!hasBooks) {
+                item {
+                    ImportLocalBookCard(
+                        message = importState.message,
+                        isImporting = importState.isImporting,
+                        onImportClick = { picker.launch(supportedBookMimeTypes) }
+                    )
+                }
+            } else if (visibleBooks.isEmpty()) {
+                item {
+                    SoftCard(color = DesignTokens.WarmCard) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "没有匹配的书籍",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("换个关键词再试试", color = DesignTokens.SoftText)
                         }
                     }
                 }
             }
         }
-        if (state.managementMode) {
-            item {
-                ShelfSelectionActions(
-                    state = state,
-                    books = visibleBooks,
-                    viewModel = viewModel,
-                    onMove = { showMoveDialog = true }
-                )
-            }
-        }
-        if (state.isLoading) {
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-        }
-        if (visibleBooks.isNotEmpty()) {
-            if (!state.managementMode) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("全部书籍", style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = onRecentReadingClick) { Text("最近阅读") }
-                    }
-                }
-            }
-            shelfBookItems(
-                books = visibleBooks,
-                viewMode = viewMode,
-                state = state,
-                onOpen = { book -> book.serverBookId()?.let(onRemoteBookClick) ?: onBookClick(book.id) },
-                onSelect = { viewModel.toggleBookSelection(it.id) },
-                onLongPress = { viewModel.beginSelection(it.id) }
-            )
-            if (state.hasMore) item("load-more") {
-                LaunchedEffect(state.visibleBooks.size) { viewModel.loadNextPage() }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-        if (!hasBooks) {
-            item {
-                ImportLocalBookCard(
-                    message = importState.message,
-                    isImporting = importState.isImporting,
-                    onImportClick = { picker.launch(supportedBookMimeTypes) }
-                )
-            }
-        } else if (visibleBooks.isEmpty()) {
-            item {
-                SoftCard(color = DesignTokens.WarmCard) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "没有匹配的书籍",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text("换个关键词再试试", color = DesignTokens.SoftText)
-                    }
+        if (headerCollapsed) {
+            Box(
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = screenPadding.calculateTopPadding(), end = DesignTokens.PagePadding)
+                    .height(48.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Row(
+                    modifier = Modifier
+                        .floatingGlass(shelfLayer, shelfPosition, compact = true)
+                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    shelfActions()
                 }
             }
         }
