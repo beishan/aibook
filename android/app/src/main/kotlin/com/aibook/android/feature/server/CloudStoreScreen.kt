@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -84,6 +85,7 @@ import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.BookLayoutSwitch
 import com.aibook.android.ui.design.DesignTokens
 import com.aibook.android.ui.design.FloatingGlassIconButton
+import com.aibook.android.ui.design.floatingGlass
 import com.aibook.android.ui.design.FloatingGlassNavigation
 import com.aibook.android.ui.design.FloatingNavigationItem
 import com.aibook.android.ui.design.compactFloatingNavigationHeight
@@ -231,8 +233,8 @@ fun CloudStoreScreen(
 
     val showTabs = !searching && loggedIn == true && libraryListId == null && globalListId == null
     val floatingTabs = remember(tabs) { tabs.map { FloatingNavigationItem(it) } }
-    val floatingHeader: (@Composable (GraphicsLayer, State<Offset>) -> Unit)? = if (showTabs) {
-        { pageLayer, pagePosition ->
+    val floatingHeader: (@Composable (GraphicsLayer, State<Offset>, State<Offset>) -> Unit)? = if (showTabs) {
+        { pageLayer, pagePosition, screenOffset ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FloatingGlassNavigation(
                     items = floatingTabs,
@@ -256,9 +258,20 @@ fun CloudStoreScreen(
                             pagePosition = pagePosition,
                             onClick = { filterOpen = !filterOpen }
                         )
+                        val panelShape = RoundedCornerShape(20.dp)
+                        // The popup and the list have different window origins.
                         DropdownMenu(
                             expanded = filterOpen,
-                            onDismissRequest = { filterOpen = false }
+                            onDismissRequest = { filterOpen = false },
+                            shape = panelShape,
+                            containerColor = Color.Transparent,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.floatingGlass(
+                                pageLayer = pageLayer,
+                                pagePosition = screenOffset,
+                                compact = true,
+                                popupShape = panelShape
+                            )
                         ) {
                             Column(
                                 // Bound the menu's intrinsic width before measuring the wrapping chips.
@@ -448,11 +461,12 @@ fun CloudStoreScreen(
 private fun FloatingCloudStoreList(
     state: LazyListState,
     contentPadding: PaddingValues,
-    floatingHeader: (@Composable (GraphicsLayer, State<Offset>) -> Unit)?,
+    floatingHeader: (@Composable (GraphicsLayer, State<Offset>, State<Offset>) -> Unit)?,
     content: LazyListScope.() -> Unit
 ) {
     val pageLayer = rememberGraphicsLayer()
     val pagePosition = remember { mutableStateOf(Offset.Zero) }
+    val screenOffset = remember { mutableStateOf(Offset.Zero) }
     val background = MaterialTheme.colorScheme.background
     val headerVisible by remember(state) {
         derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.key == CLOUD_TABS_KEY } }
@@ -467,7 +481,10 @@ private fun FloatingCloudStoreList(
                     Modifier
                 } else {
                     // Record only the list, so the glass can sample it without drawing itself.
-                    Modifier.onGloballyPositioned { pagePosition.value = it.positionInRoot() }
+                    Modifier.onGloballyPositioned {
+                        pagePosition.value = it.positionInRoot()
+                        screenOffset.value = it.positionOnScreen()
+                    }
                         .drawWithContent {
                             pageLayer.record {
                                 drawRect(background)
@@ -487,7 +504,7 @@ private fun FloatingCloudStoreList(
                     IntOffset(0, header?.offset ?: 0)
                 }
             ) {
-                floatingHeader(pageLayer, pagePosition)
+                floatingHeader(pageLayer, pagePosition, screenOffset)
             }
         }
     }

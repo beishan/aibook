@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -289,11 +291,13 @@ internal fun FloatingGlassIconButton(
 }
 
 @Composable
-private fun Modifier.floatingGlass(
+internal fun Modifier.floatingGlass(
     pageLayer: GraphicsLayer,
     pagePosition: State<Offset>,
-    compact: Boolean
+    compact: Boolean,
+    popupShape: Shape? = null
 ): Modifier {
+    val shape = popupShape ?: CircleShape
     val colors = MaterialTheme.colorScheme
     val light = colors.surface.luminance() > 0.5f
     val highlight = Color.White.copy(alpha = if (light) 0.92f else 0.20f)
@@ -313,15 +317,17 @@ private fun Modifier.floatingGlass(
     return this
         .shadow(
             elevation = 7.dp,
-            shape = CircleShape,
+            shape = shape,
             ambientColor = Color.Black.copy(alpha = 0.20f),
             spotColor = Color.Black.copy(alpha = 0.24f)
         )
-        .clip(CircleShape)
-        .onGloballyPositioned { glassPosition = it.positionInRoot() }
+        .clip(shape)
+        .onGloballyPositioned {
+            glassPosition = if (popupShape == null) it.positionInRoot() else it.positionOnScreen()
+        }
         .drawWithCache {
             val radius = 3.dp.toPx()
-            val modern = Build.VERSION.SDK_INT >= 33
+            val modern = Build.VERSION.SDK_INT >= 33 && popupShape == null
             backdrop.renderEffect = when {
                 modern -> glassRefraction(size.width, size.height, radius)
                 Build.VERSION.SDK_INT >= 31 -> BlurEffect(radius, radius, TileMode.Clamp)
@@ -342,7 +348,7 @@ private fun Modifier.floatingGlass(
                 drawContent()
             }
         }
-        .border(1.dp, rim, CircleShape)
+        .border(1.dp, rim, shape)
 }
 
 @androidx.annotation.RequiresApi(33)
