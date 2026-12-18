@@ -7,6 +7,7 @@ const source = await readFile(new URL('../src/views/TagManagementView.vue', impo
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('tags.ts', script, ts.ScriptTarget.Latest, true)
 const names = new Set([
+  'selectedManageTags',
   'filteredManageTags', 'pagedManageTags', 'allManagePageSelected', 'someManagePageSelected',
   'toggleManagePage', 'resetManageFilter', 'clampManagePage', 'toggleManageTag', 'openManage',
   'deleteSelectedTags', 'managePageSize',
@@ -70,6 +71,8 @@ assert.equal(selectedManageTagIds.value.length, 20)
 managePage.value = 2
 handlers.toggleManagePage(true)
 assert.equal(selectedManageTagIds.value.length, 40, 'page selection preserves choices from previous pages')
+assert.deepEqual(handlers.selectedManageTags.value.map(tag => tag.name),
+  original.slice(0, 40).map(tag => tag.name), 'export includes selected names across pages')
 handlers.toggleManagePage(false)
 assert.deepEqual([...selectedManageTagIds.value], original.slice(0, 20).map(tag => tag.id),
   'deselecting current page cannot clear another page')

@@ -6,6 +6,12 @@
         <p class="page-subtitle">管理分类层级、常见分类和书籍归属</p>
       </div>
       <div class="header-actions">
+        <PlainTextExport
+          kind="分类"
+          :items="selectedIds.size ? selectedCategories : categoryStore.flatTree"
+          :scope="selectedIds.size ? '已选分类' : '全部分类'"
+          :disabled="categoryStore.loading || batchBusy"
+        />
         <button class="btn" :disabled="categoryStore.loading || batchBusy" @click="restorePresets">
           恢复常见分类
         </button>
@@ -236,6 +242,7 @@
 </template>
 
 <script setup lang="ts">
+import PlainTextExport from '@/components/PlainTextExport.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { usePreferencesStore } from '@/stores/preferences'

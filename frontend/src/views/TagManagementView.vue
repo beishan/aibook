@@ -6,6 +6,12 @@
         <p class="page-subtitle">使用标签灵活标记题材、来源、用途或阅读偏好</p>
       </div>
       <div class="header-actions">
+        <PlainTextExport
+          kind="标签"
+          :items="filteredTags"
+          :scope="searchKeyword.trim() ? '搜索结果' : '全部标签'"
+          :disabled="tagStore.loading"
+        />
         <button class="btn" @click="openPending">待加入标签</button>
         <button class="btn" @click="startLibraryScan">书库扫描新增</button>
         <button class="btn" @click="openManage">一键整理</button>
@@ -341,6 +347,12 @@
       </div>
       <template #footer>
         <el-button :disabled="deletingManageTags" @click="manageDialogVisible = false">关闭</el-button>
+        <PlainTextExport
+          kind="标签"
+          :items="selectedManageTags"
+          scope="已选标签"
+          :disabled="deletingManageTags"
+        />
         <el-button
           type="danger"
           :disabled="selectedManageTagIds.length === 0"
@@ -355,6 +367,7 @@
 </template>
 
 <script setup lang="ts">
+import PlainTextExport from '@/components/PlainTextExport.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { confirm, message } from '@/utils/message'
 import { useTagStore, type Tag } from '@/stores/tag'
@@ -493,6 +506,11 @@ const filteredManageTags = computed(() => {
       || (tag.sourceType || 'MANUAL') === manageSourceFilter.value
     return matchesName && matchesSource
   })
+})
+
+const selectedManageTags = computed(() => {
+  const ids = new Set(selectedManageTagIds.value)
+  return filteredManageTags.value.filter(tag => ids.has(tag.id))
 })
 
 const pagedManageTags = computed(() => {
@@ -717,6 +735,14 @@ onMounted(() => {
 :global(.tag-manage-dialog .el-dialog__header),
 :global(.tag-manage-dialog .el-dialog__footer) {
   flex: 0 0 auto;
+}
+
+:global(.tag-manage-dialog .el-dialog__footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 :global(.tag-manage-dialog .el-dialog__body) {
