@@ -1,6 +1,7 @@
 package com.aibook.service;
 
 import com.aibook.dto.CategoryDTO;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.dto.CategoryBatchRequest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -27,6 +28,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.Comparator;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * 分类服务。
@@ -144,6 +147,57 @@ public class CategoryService {
         return categoryRepository.findByUserAndParentOrderBySortOrderAscNameAsc(user, parent).stream()
                 .map(category -> toDTO(category))
                 .toList();
+    }
+
+    @Transactional
+    public NameImportRequest.Result importCategories(User user, NameImportRequest request) {
+        var names = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        Map<Long, Map<String, Category>> children = new LinkedHashMap<>();
+        for (Category category : categoryRepository.findByUser(user)) {
+            names.add(category.getName());
+            siblings(children, category.getParent()).put(category.getName(), category);
+        }
+        int created = 0;
+        int skipped = 0;
+        int invalid = 0;
+        for (String value : request.names()) {
+            String name = value.strip();
+            String[] parts = request.paths() ? name.split(" / ", -1) : new String[] {name};
+            if (parts.length > MAX_DEPTH || java.util.Arrays.stream(parts)
+                    .anyMatch(part -> NameImportRequest.invalidName(part.strip(), 50))) {
+                invalid++;
+                continue;
+            }
+            if (!request.paths() && !names.add(name)) {
+                skipped++;
+                continue;
+            }
+            Category parent = null;
+            int previous = created;
+            for (String part : parts) {
+                String segment = part.strip();
+                var level = siblings(children, parent);
+                Category current = level.get(segment);
+                if (current == null) {
+                    current = categoryRepository.save(Category.builder()
+                            .user(user)
+                            .name(segment)
+                            .parent(parent)
+                            .build());
+                    level.put(segment, current);
+                    created++;
+                }
+                parent = current;
+            }
+            if (previous == created) skipped++;
+        }
+        return new NameImportRequest.Result(created, skipped, invalid);
+    }
+
+    private Map<String, Category> siblings(
+            Map<Long, Map<String, Category>> children, Category parent) {
+        Long parentId = parent == null ? null : parent.getId();
+        return children.computeIfAbsent(parentId, ignored -> new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.aibook.controller;
 
 import com.aibook.dto.CategoryDTO;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.dto.CategoryBatchRequest;
 import com.aibook.dto.CategoryMoveRequest;
 import com.aibook.dto.CategoryReorderRequest;
@@ -51,6 +52,12 @@ public class CategoryController {
     @GetMapping("/tree")
     public ResponseEntity<List<CategoryDTO>> getCategoryTree(Authentication authentication) {
         return ResponseEntity.ok(categoryService.getCategoryTree(currentUser(authentication)));
+    }
+
+    @PostMapping("/import")
+    public NameImportRequest.Result importCategories(
+            Authentication authentication, @Valid @RequestBody NameImportRequest request) {
+        return categoryService.importCategories(currentUser(authentication), request);
     }
 
     @GetMapping("/{parentId}/subcategories")

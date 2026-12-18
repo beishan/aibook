@@ -1,6 +1,7 @@
 package com.aibook.controller;
 
 import com.aibook.dto.TagDTO;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.dto.TagRequest;
 import com.aibook.dto.TagLibraryScanPageDTO;
 import com.aibook.model.entity.User;
@@ -40,6 +41,12 @@ public class TagController {
     public ResponseEntity<List<TagDTO>> getPendingTags(Authentication authentication) {
         return ResponseEntity.ok(tagService.getPendingTags(
                 userService.findByUsername(authentication.getName())));
+    }
+
+    @PostMapping("/import")
+    public NameImportRequest.Result importTags(
+            Authentication authentication, @Valid @RequestBody NameImportRequest request) {
+        return tagService.importTags(userService.findByUsername(authentication.getName()), request);
     }
 
     @PostMapping("/pending/{action}")

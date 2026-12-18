@@ -52,6 +52,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { separators } from '../utils/plainText'
 
 type Item = { name: string, path?: string }
 
@@ -62,17 +63,6 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-const separators = [
-  { label: '回车换行（每行一项）', value: '\r\n' },
-  { label: '英文逗号 ,', value: ',' },
-  { label: '中文逗号 ，', value: '，' },
-  { label: '英文分号 ;', value: ';' },
-  { label: '中文分号 ；', value: '；' },
-  { label: '顿号 、', value: '、' },
-  { label: '空格', value: ' ' },
-  { label: '制表符', value: '\t' },
-  { label: '自定义', value: 'custom' },
-]
 const visible = ref(false)
 const includeParents = ref(false)
 const separator = ref('\r\n')

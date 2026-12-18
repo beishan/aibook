@@ -6,6 +6,11 @@
         <p class="page-subtitle">使用标签灵活标记题材、来源、用途或阅读偏好</p>
       </div>
       <div class="header-actions">
+        <PlainTextImport
+          kind="标签"
+          :disabled="tagStore.loading"
+          :refresh="tagStore.fetchTags"
+        />
         <PlainTextExport
           kind="标签"
           :items="filteredTags"
@@ -368,6 +373,7 @@
 
 <script setup lang="ts">
 import PlainTextExport from '@/components/PlainTextExport.vue'
+import PlainTextImport from '@/components/PlainTextImport.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { confirm, message } from '@/utils/message'
 import { useTagStore, type Tag } from '@/stores/tag'

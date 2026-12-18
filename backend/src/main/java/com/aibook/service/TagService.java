@@ -1,6 +1,7 @@
 package com.aibook.service;
 
 import com.aibook.dto.TagDTO;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.dto.TagLibraryScanPageDTO;
 import com.aibook.model.entity.Tag;
 import com.aibook.model.entity.Book;
@@ -46,6 +47,33 @@ public class TagService {
         return tags.stream()
                 .map(tag -> convertToDTO(tag, counts.getOrDefault(tag.getId(), 0L)))
                 .toList();
+    }
+
+    @Transactional
+    public NameImportRequest.Result importTags(User user, NameImportRequest request) {
+        var known = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        tagRepository.findByUserOrderByNameAsc(user).forEach(tag -> known.add(tag.getName()));
+        int created = 0;
+        int skipped = 0;
+        int invalid = 0;
+        for (String value : request.names()) {
+            String name = value.strip();
+            if (NameImportRequest.invalidName(name, 30)) {
+                invalid++;
+            } else if (!known.add(name)) {
+                skipped++;
+            } else {
+                tagRepository.save(Tag.builder()
+                        .user(user)
+                        .name(name)
+                        .color(normalizeColor(null))
+                        .pending(false)
+                        .sourceType(Tag.SourceType.MANUAL)
+                        .build());
+                created++;
+            }
+        }
+        return new NameImportRequest.Result(created, skipped, invalid);
     }
 
     /**

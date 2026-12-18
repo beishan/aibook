@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.aibook.dto.CategoryDTO;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.dto.CategoryMoveRequest;
 import com.aibook.dto.CategoryRequest;
 import com.aibook.model.entity.Book;
@@ -27,6 +28,37 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 class CategoryServiceTest {
+
+    @Test
+    void importsPathsWithoutOverwritingExistingNodesOrCreatingInvalidParents() {
+        User user = user();
+        var repository = mock(CategoryRepository.class);
+        var service = new CategoryService(repository, mock(BookRepository.class),
+                mock(ScanDirectoryRepository.class));
+        var root = Category.builder().id(1L).name("文学").enabled(false).user(user).build();
+        List<Category> stored = new ArrayList<>(List.of(root));
+        when(repository.findByUser(user)).thenReturn(stored);
+        when(repository.save(any(Category.class))).thenAnswer(invocation -> {
+            Category item = invocation.getArgument(0);
+            stored.add(item);
+            item.setId((long) stored.size());
+            return item;
+        });
+        var paths = new NameImportRequest(List.of("文学 / 小说 / 科幻", "文学 / 小说",
+                "英文 / 小说", "一 / 二 / 三 / 四", "错误 / " + "长".repeat(51)), true);
+        assertThat(service.importCategories(user, paths))
+                .isEqualTo(new NameImportRequest.Result(4, 1, 2));
+        assertThat(stored.get(1).getParent()).isSameAs(root);
+        assertThat(root.getEnabled()).isFalse();
+        assertThat(stored.get(2).getParent()).isSameAs(stored.get(1));
+        assertThat(stored.get(4).getParent()).isSameAs(stored.get(3));
+        assertThat(service.importCategories(user, paths))
+                .isEqualTo(new NameImportRequest.Result(0, 3, 2));
+        var flat = new NameImportRequest(List.of("小说", " SciFi ", "scifi"), false);
+        assertThat(service.importCategories(user, flat))
+                .isEqualTo(new NameImportRequest.Result(1, 2, 0));
+        assertThat(stored).hasSize(6).allMatch(item -> item.getUser() == user);
+    }
 
     @Test
     void initializePresetsCreatesCommonNovelCategoriesIdempotently() {

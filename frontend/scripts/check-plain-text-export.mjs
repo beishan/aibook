@@ -8,6 +8,11 @@ const source = await readFile(new URL('../src/components/PlainTextExport.vue', i
 const script = compileScript(parse(source).descriptor, { id: 'export' })
 const code = ts.transpile(script.content, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 })
 const exports = {}
+const utils = {}
+const utilsSource = await readFile(new URL('../src/utils/plainText.ts', import.meta.url), 'utf8')
+new Function('exports', ts.transpile(utilsSource, { module: ts.ModuleKind.CommonJS }))(utils)
+const requireModule = createRequire(import.meta.url)
+const resolve = name => name === '../utils/plainText' ? utils : requireModule(name)
 let file
 let downloads = 0
 let released = false
@@ -30,7 +35,7 @@ const urls = {
   },
 }
 new Function('exports', 'require', 'document', 'URL', 'window', code)(
-  exports, createRequire(import.meta.url), document, urls, { setTimeout: fn => fn() },
+  exports, resolve, document, urls, { setTimeout: fn => fn() },
 )
 const items = Array.from({ length: 12 }, (_, i) => ({
   name: '科幻，小说' + i,
@@ -63,3 +68,70 @@ assert.equal(await file.text(), items.map(item => item.path).join(' | '))
 categories.open()
 assert.equal(categories.preview.value, names.slice(0, 10).join('\r\n'))
 console.log('标签和分类 TXT 导出、分隔符、预览范围、路径和下载清理通过')
+
+const importSource = await readFile(new URL('../src/components/PlainTextImport.vue', import.meta.url), 'utf8')
+const importScript = compileScript(parse(importSource).descriptor, { id: 'import' })
+const importCode = ts.transpile(importScript.content, {
+  module: ts.ModuleKind.CommonJS,
+  target: ts.ScriptTarget.ES2022,
+})
+const calls = []
+const api = {
+  async post(url, body) {
+    calls.push({ url, ...body })
+    return { data: { created: body.names.length, skipped: 0, invalid: 0 } }
+  },
+}
+const importer = {}
+new Function('exports', 'require', importCode)(importer, name =>
+  name === '@/utils/api' ? { default: api } : resolve(name))
+let refreshed = 0
+const importSetup = kind => importer.default.setup({
+  kind,
+  refresh: async () => { refreshed++ },
+}, { expose() {} })
+const tagImport = importSetup('标签')
+tagImport.open()
+tagImport.text.value = 'A\r\n B \rC\n\n'
+assert.deepEqual(tagImport.names.value, ['A', 'B', 'C'])
+for (const { value } of utils.separators) {
+  tagImport.separator.value = value
+  tagImport.custom.value = '.*'
+  const separator = value === 'custom' ? '.*' : value
+  tagImport.text.value = ['历史', '文学', '', '科幻'].join(separator)
+  assert.deepEqual(tagImport.names.value, ['历史', '文学', '科幻'])
+}
+tagImport.custom.value = ''
+assert.equal(tagImport.canImport.value, false)
+tagImport.separator.value = '\r\n'
+const select = (dialog, file) => dialog.chooseFile({ target: { files: [file] } })
+await select(tagImport, new File([new Uint8Array([255])], 'bad.txt'))
+assert.equal(tagImport.canImport.value, false)
+assert.match(tagImport.feedback.value, /UTF-8/)
+const many = Array.from({ length: 501 }, (_, index) => '名称' + index)
+await select(tagImport, new File(['\ufeff' + many.join('\n')], '列表.TXT'))
+await tagImport.submit()
+assert.deepEqual(calls.map(call => call.names.length), [500, 1])
+assert.equal(calls[0].url, '/api/tags/import')
+assert.equal(calls[0].names[0], '名称0')
+assert.match(tagImport.feedback.value, /新增 501/)
+assert.equal(refreshed, 1)
+const categoryImport = importSetup('分类')
+categoryImport.open()
+categoryImport.paths.value = true
+categoryImport.separator.value = ' '
+await select(categoryImport, new File([file], '分类.txt'))
+assert.equal(categoryImport.canImport.value, false)
+categoryImport.separator.value = 'custom'
+categoryImport.custom.value = ' | '
+await categoryImport.submit()
+assert.deepEqual(calls.at(-1), {
+  url: '/api/categories/import',
+  paths: true,
+  names: items.map(item => item.path),
+})
+api.post = async () => { throw new Error('offline') }
+await categoryImport.submit()
+assert.match(categoryImport.feedback.value, /导入中断/)
+assert.equal(categoryImport.canImport.value, true)
+console.log('粘贴和文件导入、分隔符、分类路径往返、分批提交及中断重试通过')

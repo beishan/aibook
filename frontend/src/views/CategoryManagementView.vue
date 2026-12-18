@@ -6,6 +6,11 @@
         <p class="page-subtitle">管理分类层级、常见分类和书籍归属</p>
       </div>
       <div class="header-actions">
+        <PlainTextImport
+          kind="分类"
+          :disabled="categoryStore.loading || batchBusy"
+          :refresh="categoryStore.refresh"
+        />
         <PlainTextExport
           kind="分类"
           :items="selectedIds.size ? selectedCategories : categoryStore.flatTree"
@@ -243,6 +248,7 @@
 
 <script setup lang="ts">
 import PlainTextExport from '@/components/PlainTextExport.vue'
+import PlainTextImport from '@/components/PlainTextImport.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { usePreferencesStore } from '@/stores/preferences'

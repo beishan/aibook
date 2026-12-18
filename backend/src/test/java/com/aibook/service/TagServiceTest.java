@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import com.aibook.model.entity.Tag;
+import com.aibook.dto.NameImportRequest;
 import com.aibook.model.entity.User;
 import com.aibook.repository.BookRepository;
 import com.aibook.repository.TagRepository;
@@ -18,6 +19,20 @@ class TagServiceTest {
     private final BookRepository books = mock(BookRepository.class);
     private final TagService service = new TagService(repository, books);
     private final User user = User.builder().id(1L).build();
+
+    @Test
+    void importsOnlyNewTagsAndLeavesPendingTagsAlone() {
+        Tag pending = Tag.builder().name("历史").pending(true).build();
+        when(repository.findByUserOrderByNameAsc(user)).thenReturn(
+                List.of(pending, Tag.builder().name("Java").build()));
+        var result = service.importTags(user, new NameImportRequest(
+                List.of("JAVA", "历史", " 新增 ", "新增", "长".repeat(31)), false));
+        assertThat(result).isEqualTo(new NameImportRequest.Result(1, 3, 1));
+        assertThat(pending.isPending()).isTrue();
+        verify(repository).save(argThat(tag -> tag.getName().equals("新增")
+                && tag.getUser() == user && !tag.isPending()
+                && tag.getSourceType() == Tag.SourceType.MANUAL));
+    }
 
     @Test
     void largeListUsesOneGroupedCountAndKeepsUnusedAndPendingTagsCorrect() {
