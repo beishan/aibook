@@ -34,7 +34,8 @@ interface BookApi {
         @Query("status") status: String? = null,
         @Query("keyword") keyword: String? = null,
         @Query("categoryId") categoryId: Long? = null,
-        @Query("includeChildren") includeChildren: Boolean = false
+        @Query("includeChildren") includeChildren: Boolean = false,
+        @Query("tagId") tagId: Long? = null
     ): BookPage
 
     @GET("api/books/search")

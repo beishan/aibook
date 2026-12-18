@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.aibook.android.core.data.repository.ServerRepository
 import com.aibook.android.core.network.api.BookCategory
+import com.aibook.android.core.network.api.BookTag
 import com.aibook.android.core.network.api.PersonalLibrary
 import com.aibook.android.core.network.api.PersonalLibraryHome
 import com.aibook.android.core.network.api.dto.BookDTO
@@ -133,6 +134,7 @@ fun CloudStoreScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var format by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var tagId by rememberSaveable(serverUrl, accountName) { mutableStateOf<Long?>(null) }
     var byTitle by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
@@ -161,6 +163,8 @@ fun CloudStoreScreen(
     }
 
     var categories by remember(loggedIn, serverUrl, accountName) { mutableStateOf(emptyList<BookCategory>()) }
+    var tags by remember(loggedIn, serverUrl, accountName) { mutableStateOf<List<BookTag>?>(null) }
+    var tagError by remember(loggedIn, serverUrl, accountName) { mutableStateOf(false) }
     var categoryError by remember { mutableStateOf(false) }
     LaunchedEffect(filterOpen, loggedIn, serverUrl, accountName) {
         if (filterOpen && loggedIn == true && categories.isEmpty()) {
@@ -177,7 +181,7 @@ fun CloudStoreScreen(
 
     val requestKey = listOf(
         loggedIn, serverUrl, accountName, libraryId, libraryListId, globalListId,
-        tab, searching, query, format, categoryId, byTitle
+        tab, searching, query, format, categoryId, byTitle, tagId
     )
     var data by remember(requestKey) { mutableStateOf(CloudContent()) }
     var page by remember(requestKey) { mutableIntStateOf(0) }
@@ -217,7 +221,7 @@ fun CloudStoreScreen(
                     }
                 }
             } else {
-                loadCloudContent(repository, tab, page, keyword, format, categoryId, byTitle)
+                loadCloudContent(repository, tab, page, keyword, format, categoryId, byTitle, tagId)
             }
             data = if (page == 0) next else CloudContent(
                 books = (data.books + next.books).distinctBy(BookDTO::id),
@@ -293,6 +297,7 @@ fun CloudStoreScreen(
                                     TextButton(onClick = {
                                         categoryId = null
                                         format = null
+                                        tagId = null
                                         byTitle = false
                                     }) { Text("重置") }
                                 }
@@ -345,6 +350,63 @@ fun CloudStoreScreen(
                                             )
                                         }
                                     }
+                                }
+                                val tagName = tags?.firstOrNull { it.id == tagId }?.name
+                                    ?: if (tagId == null) "全部" else "已选"
+                                DropdownMenuItem(
+                                    text = { Text("标签 · $tagName", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    trailingIcon = { Text(if (expandedSection == "标签") "▴" else "▾") },
+                                    onClick = {
+                                        expandedSection = if (expandedSection == "标签") null else "标签"
+                                    }
+                                )
+                                if (filterOpen && expandedSection == "标签") {
+                                    var tagQuery by remember { mutableStateOf("") }
+                                    LaunchedEffect(serverUrl, accountName) {
+                                        if (tags == null) {
+                                            tagError = false
+                                            try {
+                                                tags = repository.personalLibraries().tags().sortedBy { it.name }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                tagError = true
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = tagQuery,
+                                        onValueChange = { tagQuery = it },
+                                        label = { Text("搜索标签名称") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true
+                                    )
+                                    val matchingTags = remember(tags, tagQuery) {
+                                        tags.orEmpty().filter { it.name.contains(tagQuery.trim(), ignoreCase = true) }
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(if (tagId == null) "全部 ✓" else "全部") },
+                                        onClick = {
+                                            tagId = null
+                                            expandedSection = null
+                                        }
+                                    )
+                                    when {
+                                        tagError -> Text("标签加载失败，收起后可重新展开")
+                                        tags == null -> Text("正在加载标签…")
+                                        matchingTags.isEmpty() -> Text("没有匹配的标签")
+                                    }
+                                    matchingTags.take(20).forEach { tag ->
+                                        DropdownMenuItem(
+                                            text = { Text(tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            trailingIcon = { if (tagId == tag.id) Text("✓") },
+                                            onClick = {
+                                                tagId = tag.id
+                                                expandedSection = null
+                                            }
+                                        )
+                                    }
+                                    if (matchingTags.size > 20) Text("显示前 20 项，可输入名称缩小范围")
                                 }
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -555,7 +617,8 @@ private suspend fun loadCloudContent(
     keyword: String,
     format: String?,
     categoryId: Long?,
-    byTitle: Boolean
+    byTitle: Boolean,
+    tagId: Long?
 ): CloudContent = when (tab) {
     1 -> if (keyword.isBlank()) {
         repository.getFavoriteBooks(page).getOrThrow().let { CloudContent(books = it.content, more = !it.last) }
@@ -570,7 +633,7 @@ private suspend fun loadCloudContent(
     3 -> repository.personalLibraries().libraries(keyword, page).let {
         CloudContent(collections = it.content, more = it.hasMore)
     }
-    else -> repository.browseBooks(page, keyword, format, categoryId, byTitle).let {
+    else -> repository.browseBooks(page, keyword, format, categoryId, byTitle, tagId).let {
         CloudContent(books = it.content, more = !it.last)
     }
 }

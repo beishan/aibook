@@ -290,13 +290,21 @@ class ServerRepository(
         return runCatching { getBookApi().getBooks(page = page, size = size) }
     }
 
-    suspend fun browseBooks(page: Int, keyword: String, format: String?, categoryId: Long?, byTitle: Boolean) =
+    suspend fun browseBooks(
+        page: Int,
+        keyword: String,
+        format: String?,
+        categoryId: Long?,
+        byTitle: Boolean,
+        tagId: Long? = null
+    ) =
         getBookApi().getBooks(
             page = page,
             size = 24,
             keyword = keyword.ifBlank { null },
             format = format?.lowercase(),
             categoryId = categoryId,
+            tagId = tagId,
             includeChildren = categoryId != null,
             sortBy = if (byTitle) "title" else "createdAt",
             sortDir = if (byTitle) "asc" else "desc"

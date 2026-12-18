@@ -52,6 +52,9 @@ data class LibraryAddition(val status: String, val reason: String = "")
 data class BookCategory(val id: Long, val name: String)
 
 @Serializable
+data class BookTag(val id: Long, val name: String)
+
+@Serializable
 data class ShelfPinChange(val keys: List<String>, val pinned: Boolean)
 
 interface PersonalLibraryApi {
@@ -64,6 +67,9 @@ interface PersonalLibraryApi {
 
     @GET("api/categories")
     suspend fun categories(): List<BookCategory>
+
+    @GET("api/tags")
+    suspend fun tags(): List<BookTag>
 
     @GET("api/libraries")
     suspend fun libraries(
