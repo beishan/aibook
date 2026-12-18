@@ -16,7 +16,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Duration
 import java.time.Instant
-import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -105,6 +104,8 @@ import com.aibook.android.ui.design.BookCardTitle
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.BookCoverLabels
 import com.aibook.android.ui.design.ExpandableBookLayoutSwitch
+import com.aibook.android.ui.design.LocalColdWhiteTheme
+import com.aibook.android.ui.design.themeColor
 import com.aibook.android.ui.design.bookLayoutColumns
 import com.aibook.android.ui.design.BookDetailTopBar
 import com.aibook.android.ui.design.CoverSourceBadge
@@ -464,7 +465,7 @@ private fun StoreSourceSegment(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Color(0xFFF8F4F0), RoundedCornerShape(16.dp))
+            .background(themeColor(0xFFF8F4F0, 0xFFEEF3FA), RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -584,7 +585,7 @@ private fun StoreHeroCard(
                 Text(
                     "今日推荐",
                     modifier = Modifier
-                        .background(Color(0xFFFFE8D0), RoundedCornerShape(10.dp))
+                        .background(themeColor(0xFFFFE8D0, 0xFFD9E7FC), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     color = DesignTokens.Accent,
                     fontWeight = FontWeight.Bold
@@ -1220,10 +1221,10 @@ private fun CategorySourceBadge(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier = modifier
-            .background(Color(0xFFFFF1D9), RoundedCornerShape(5.dp))
-            .border(1.dp, Color(0xFFE6C99B), RoundedCornerShape(5.dp))
+            .background(themeColor(0xFFFFF1D9, 0xFFEDF4FF), RoundedCornerShape(5.dp))
+            .border(1.dp, themeColor(0xFFE6C99B, 0xFFCAD9EF), RoundedCornerShape(5.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        color = Color(0xFF62401D),
+        color = themeColor(0xFF62401D, 0xFF234779),
         style = MaterialTheme.typography.labelMedium
     )
 }
@@ -1666,12 +1667,18 @@ private fun relativeTime(instant: Instant, now: Instant): String {
     }
 }
 
+@Composable
 private fun titleColor(title: String): Color {
-    val colors = listOf(
+    val colors = if (LocalColdWhiteTheme.current) {
+        listOf(
+            Color(0xFF334F73), Color(0xFF466990), Color(0xFF54647D),
+            Color(0xFF285771), Color(0xFF3C6470), Color(0xFF435985)
+        )
+    } else listOf(
         Color(0xFF253542), Color(0xFF4D171B), Color(0xFF222222),
         Color(0xFF9DBCC1), Color(0xFF6B4A2E), Color(0xFFD47A1F),
         Color(0xFF405B4B), Color(0xFF7C8FA6), Color(0xFF84613F),
         Color(0xFF1D5B76), Color(0xFF6FA8B6), Color(0xFF173B52)
     )
-    return colors[title.hashCode().absoluteValue % colors.size]
+    return colors[title.hashCode().mod(colors.size)]
 }

@@ -2,6 +2,7 @@ package com.aibook.android.feature.shelf
 
 import com.aibook.android.ui.design.LocalFloatingBarContentPadding
 import com.aibook.android.ui.design.floatingGlass
+import com.aibook.android.ui.design.themeColor
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -952,7 +953,7 @@ private fun FolderTargetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFF8F4F0), RoundedCornerShape(14.dp))
+            .background(themeColor(0xFFF8F4F0, 0xFFEEF3FA), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

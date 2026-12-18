@@ -266,6 +266,7 @@ private fun statusLabel(status: DownloadStatus) = when (status) {
     DownloadStatus.QUEUED -> "等待中"; DownloadStatus.RUNNING -> "下载中"; DownloadStatus.PAUSED -> "已暂停"
     DownloadStatus.COMPLETED -> "已完成"; DownloadStatus.FAILED -> "失败"; DownloadStatus.CANCELLED -> "已取消"
 }
+@Composable
 private fun statusColor(status: DownloadStatus) = when (status) {
     DownloadStatus.COMPLETED -> DesignTokens.Success
     DownloadStatus.FAILED, DownloadStatus.CANCELLED -> Color(0xFFB44A35)

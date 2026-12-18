@@ -214,7 +214,8 @@ enum class ReaderAutoScrollSpeed {
 enum class AppThemeMode {
     SYSTEM,
     LIGHT,
-    DARK
+    DARK,
+    COLD_WHITE
 }
 
 enum class AccentColor(val colorValue: Long) {

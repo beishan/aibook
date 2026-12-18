@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.aibook.android.core.model.AppThemeMode
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -407,41 +408,28 @@ fun AppThemeSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(DesignTokens.Space16)
         ) {
             SectionLabel("主题模式")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                listOf(
-                    "浅色" to com.aibook.android.core.model.AppThemeMode.LIGHT,
-                    "深色" to com.aibook.android.core.model.AppThemeMode.DARK,
-                    "跟随系统" to com.aibook.android.core.model.AppThemeMode.SYSTEM
-                ).forEachIndexed { index, (label, mode) ->
-                    Column(
-                        Modifier.weight(1f).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(DesignTokens.RadiusLarge))
-                            .border(if (state.appThemeMode == mode) 2.dp else 1.dp, if (state.appThemeMode == mode) DesignTokens.Accent else DesignTokens.Hairline, RoundedCornerShape(DesignTokens.RadiusLarge))
-                            .clickable { viewModel.setAppThemeMode(mode) }.padding(DesignTokens.Space12),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(DesignTokens.Space8)
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth().height(88.dp).background(
-                                when (index) {
-                                    1 -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFF282624), Color(0xFF282624)))
-                                    2 -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFF6EEE2), Color(0xFF282624)))
-                                    else -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFF6EEE2), Color(0xFFF6EEE2)))
-                                }, RoundedCornerShape(DesignTokens.RadiusMedium)
-                            ), contentAlignment = Alignment.Center
-                        ) { Text("A  ━\n▰  ━", color = if (index == 1) Color.LightGray else DesignTokens.SoftText) }
-                        Text(label, color = if (state.appThemeMode == mode) DesignTokens.Accent else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-            SectionLabel("主题色")
-            SoftCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    listOf(Color(0xFF9B5E24), Color(0xFFFF8124), Color(0xFF65A34C), Color(0xFF35A8A8), Color(0xFF477ACD), Color(0xFF7951A8)).forEachIndexed { index, color ->
-                        val selectableIndex = index.coerceAtMost(com.aibook.android.core.model.AccentColor.entries.lastIndex)
-                        val selected = state.accentColor.ordinal == selectableIndex && index == selectableIndex
-                        Box(Modifier.size(46.dp).background(color, CircleShape).border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.surface, CircleShape).clickable {
-                            viewModel.setAccentColor(com.aibook.android.core.model.AccentColor.entries[selectableIndex])
-                        })
+            val themeModes = listOf(
+                AppThemeMode.COLD_WHITE,
+                AppThemeMode.LIGHT,
+                AppThemeMode.DARK,
+                AppThemeMode.SYSTEM
+            )
+            SlidingSegmentedControl(
+                options = themeModes.map(::appThemeModeLabel),
+                selectedIndex = themeModes.indexOf(state.appThemeMode),
+                onSelected = { viewModel.setAppThemeMode(themeModes[it]) }
+            )
+            if (state.appThemeMode != AppThemeMode.COLD_WHITE) {
+                SectionLabel("主题色")
+                SoftCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        listOf(Color(0xFF9B5E24), Color(0xFFFF8124), Color(0xFF65A34C), Color(0xFF35A8A8), Color(0xFF477ACD), Color(0xFF7951A8)).forEachIndexed { index, color ->
+                            val selectableIndex = index.coerceAtMost(com.aibook.android.core.model.AccentColor.entries.lastIndex)
+                            val selected = state.accentColor.ordinal == selectableIndex && index == selectableIndex
+                            Box(Modifier.size(46.dp).background(color, CircleShape).border(if (selected) 3.dp else 0.dp, MaterialTheme.colorScheme.surface, CircleShape).clickable {
+                                viewModel.setAccentColor(com.aibook.android.core.model.AccentColor.entries[selectableIndex])
+                            })
+                        }
                     }
                 }
             }
@@ -678,11 +666,12 @@ private fun readerThemeLabel(theme: com.aibook.android.core.model.ReaderTheme): 
     }
 }
 
-private fun appThemeModeLabel(mode: com.aibook.android.core.model.AppThemeMode): String {
+private fun appThemeModeLabel(mode: AppThemeMode): String {
     return when (mode) {
-        com.aibook.android.core.model.AppThemeMode.SYSTEM -> "跟随系统"
-        com.aibook.android.core.model.AppThemeMode.LIGHT -> "浅色"
-        com.aibook.android.core.model.AppThemeMode.DARK -> "深色"
+        AppThemeMode.SYSTEM -> "跟随系统"
+        AppThemeMode.LIGHT -> "浅色"
+        AppThemeMode.DARK -> "深色"
+        AppThemeMode.COLD_WHITE -> "冷白"
     }
 }
 

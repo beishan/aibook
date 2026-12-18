@@ -126,6 +126,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aibook.android.core.model.AccentColor
 import com.aibook.android.core.model.AppThemeMode
+import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.core.model.BookFormat
 import com.aibook.android.core.model.PageTurnMode
 import com.aibook.android.core.model.ParagraphSpacing
@@ -2697,83 +2698,53 @@ private fun ThemeSettingsPage(
 
         // App Theme Mode
         Text("外观模式", style = MaterialTheme.typography.titleLarge)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        val themeModes = listOf(
+            AppThemeMode.SYSTEM to "跟随系统",
+            AppThemeMode.LIGHT to "浅色",
+            AppThemeMode.DARK to "深色",
+            AppThemeMode.COLD_WHITE to "冷白"
+        )
+        SlidingSegmentedControl(
+            options = themeModes.map { it.second },
+            selectedIndex = themeModes.indexOfFirst { it.first == appThemeMode },
+            onSelected = { onAppThemeModeChange(themeModes[it].first) }
+        )
+
+        if (appThemeMode != AppThemeMode.COLD_WHITE) {
+            // Accent Color
+            Text("主题配色", style = MaterialTheme.typography.titleLarge)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shape = RoundedCornerShape(18.dp)
             ) {
-                listOf(
-                    AppThemeMode.SYSTEM to "跟随系统",
-                    AppThemeMode.LIGHT to "浅色",
-                    AppThemeMode.DARK to "深色"
-                ).forEach { (mode, label) ->
-                    val selected = appThemeMode == mode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .background(
-                                if (selected) DesignTokens.Accent else Color.Transparent,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .border(
-                                1.dp,
-                                if (selected) DesignTokens.Accent else MaterialTheme.colorScheme.outline,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable { onAppThemeModeChange(mode) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            label,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                        )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AccentColor.entries.forEach { color ->
+                        val selected = accentColor == color
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(Color(color.colorValue), CircleShape)
+                                .border(
+                                    3.dp,
+                                    if (selected) Color(color.colorValue).copy(alpha = 0.35f) else Color.Transparent,
+                                    CircleShape
+                                )
+                                .clickable { onAccentColorChange(color) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) Icon(Icons.Default.Check, null, tint = Color.White)
+                        }
                     }
                 }
             }
         }
-
-        // Accent Color
-        Text("主题配色", style = MaterialTheme.typography.titleLarge)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AccentColor.entries.forEach { color ->
-                    val selected = accentColor == color
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color(color.colorValue), CircleShape)
-                            .border(
-                                3.dp,
-                                if (selected) Color(color.colorValue).copy(alpha = 0.35f) else Color.Transparent,
-                                CircleShape
-                            )
-                            .clickable { onAccentColorChange(color) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) Icon(Icons.Default.Check, null, tint = Color.White)
-                    }
-                }
-            }
-        }
-
         // Reader Theme
         Text("阅读主题", style = MaterialTheme.typography.titleLarge)
         Row(
