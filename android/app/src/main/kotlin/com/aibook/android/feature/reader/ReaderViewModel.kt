@@ -35,6 +35,7 @@ import com.aibook.android.core.reader.BookContentRequest
 import com.aibook.android.core.reader.BookContentResult
 import com.aibook.android.core.reader.ReaderChapter
 import com.aibook.android.core.reader.ReaderChapterSelection
+import com.aibook.android.core.reader.ReaderAnchor
 import com.aibook.android.core.reader.ReaderBookmark
 import com.aibook.android.core.reader.ReaderHighlight
 import com.aibook.android.core.reader.ReaderProgressCalculator
@@ -79,6 +80,8 @@ data class ReaderUiState(
     val remoteVersionId: Long? = null,
     val remoteFormat: String? = null,
     val structuredChapterIds: Map<Int, Long> = emptyMap(),
+    val remoteTitle: String? = null,
+    val remoteDuration: Long = 0,
     val remoteFavorite: Boolean? = null,
     val notice: String? = null,
     val remoteProgress: ReadingProgress? = null,
@@ -99,9 +102,15 @@ data class ReaderUiState(
             ?: book?.progress?.chapterTitle
             ?: remoteProgress?.chapterTitle
             ?: ""
-    val isCurrentPositionBookmarked: Boolean get() = bookmarks.any {
-        it.chapterIndex == currentChapterIndex && it.lineIndex == currentLineIndex
+    val chapterPercent: Float get() = (scrollProgress * chapters.size - currentChapterIndex).coerceIn(0f, 1f)
+
+    val activeBookmark: ReaderBookmark? get() = bookmarks.firstOrNull {
+        val sameChapter = if (it.chapterHref.isNullOrBlank()) it.chapterIndex == currentChapterIndex
+            else it.chapterHref == chapters.getOrNull(currentChapterIndex)?.href
+        sameChapter && it.lineIndex == currentLineIndex &&
+            (ReaderAnchor.index(it.scrollOffset) ?: 0) == (ReaderAnchor.index(currentScrollOffset) ?: 0)
     }
+    val isCurrentPositionBookmarked: Boolean get() = activeBookmark != null
 }
 
 data class BookmarkNavigation(
@@ -135,6 +144,14 @@ class ReaderViewModel(
     private var structuredCacheNamespace: String = "default"
     private var bookmarkObservationJob: Job? = null
     private var highlightObservationJob: Job? = null
+    private inline fun updateChapters(transform: (ReaderUiState) -> ReaderUiState) {
+        _state.update { current ->
+            val next = transform(current)
+            if (epubFile == null && next.structuredChapterIds.isEmpty()) next
+            else next.copy(chapters = ReaderChapterWindow.releaseDistantContent(next.chapters, next.loadedChapters))
+        }
+    }
+
     private var epubFile: File? = null
     private var pendingSave: Job? = null
     private val saveLock = Mutex()
@@ -373,27 +390,31 @@ class ReaderViewModel(
             observeOptions("cloud-" + bookId)
             epubFile = null
             launch {
-                val favorite = serverRepository.getBookById(bookId).getOrNull()?.isFavorite
-                _state.update { it.copy(remoteFavorite = favorite ?: false) }
+                val cached = serverRepository.cachedReader(bookId)
+                _state.update { it.copy(remoteTitle = cached.title) }
+                val details = serverRepository.readerDetails(bookId).getOrNull()
+                val title = details?.title?.takeIf { it.isNotBlank() } ?: cached.title
+                _state.update { it.copy(remoteFavorite = details?.isFavorite ?: false, remoteTitle = title) }
             }
             try {
-                val versions = serverRepository.getBookVersions(bookId).getOrThrow()
+                val versions = serverRepository.readerVersions(bookId)
                 val version = resolveReaderVersion(versions, requestedVersionId)
                 _state.update { it.copy(remoteVersionId = version.id) }
-                serverRepository.getReadingProgress(bookId, version.id).getOrThrow().let { saved ->
+                serverRepository.readerProgress(bookId, version.id).let { saved ->
                     val progress = saved.toProgress()
                     _state.update {
                         it.copy(
                             remoteVersionId = version.id,
+                            remoteDuration = saved.readingTimeSeconds,
                             remoteProgress = progress,
                             scrollProgress = progress.percent
                         )
                     }
                 }
-                loadCloudAnnotations(bookId)
+                launch { loadCloudAnnotations(bookId) }
                 _state.update { it.copy(remoteFormat = version.format.lowercase()) }
                 val versionId = _state.value.remoteVersionId
-                serverRepository.recordBookOpen(bookId, versionId)
+                launch { serverRepository.recordBookOpen(bookId, versionId) }
                 if (version.format.equals("structured", ignoreCase = true)) {
                     loadRemoteStructuredBook(bookId, versionId)
                     return@launch
@@ -402,12 +423,15 @@ class ReaderViewModel(
                     ?: throw IllegalArgumentException("暂不支持该书籍格式")
                 val cacheFile = File(appContext.cacheDir, "server-books/$structuredCacheNamespace/$bookId/${version.id}.${format.extension}")
                 val downloaded = serverRepository.downloadBookContent(bookId, cacheFile, versionId)
-                if (downloaded.isFailure && (!cacheFile.exists() || cacheFile.length() == 0L)) {
+                if (downloaded.isFailure && (downloaded.exceptionOrNull() !is java.io.IOException ||
+                        !cacheFile.exists() || cacheFile.length() == 0L)
+                ) {
                     throw downloaded.exceptionOrNull() ?: IllegalStateException("下载书籍失败")
                 }
                 loadRemoteFile(bookId, cacheFile, format)
             } catch (e: Exception) {
-                val cachedPublication = if (_state.value.remoteVersionId == null) null else withContext(Dispatchers.IO) {
+                currentCoroutineContext().ensureActive()
+                val cachedPublication = if (e !is java.io.IOException || _state.value.remoteVersionId == null) null else withContext(Dispatchers.IO) {
                     structuredChapterCache.readManifest(
                         structuredCacheNamespace,
                         bookId,
@@ -468,7 +492,11 @@ class ReaderViewModel(
                 // 网络繁忙时只保留最新位置，避免累积等待中的逐行请求。
                 saveLock.withLock {
                     pendingSave = null
-                    persistProgress(_state.value)
+                    try {
+                        persistProgress(_state.value)
+                    } catch (_: java.io.IOException) {
+                        _state.update { it.copy(notice = "阅读进度暂未保存，请检查设备空间") }
+                    }
                 }
             }
         }
@@ -508,27 +536,28 @@ class ReaderViewModel(
 
     fun toggleBookmark() {
         val state = _state.value
-        val existing = currentBookmark(state)
+        val existing = state.activeBookmark
         val remoteBookId = state.remoteBookId
         viewModelScope.launch {
             if (remoteBookId != null) {
-                if (existing != null) {
-                    serverRepository.deleteBookmark(remoteBookId, existing.id)
-                        .onSuccess { loadCloudAnnotations(remoteBookId) }
-                } else {
-                    val chapter = state.chapters.getOrNull(state.currentChapterIndex)
-                    serverRepository.createBookmark(
-                        remoteBookId,
-                        ReaderBookmark(
-                            bookId = "server:$remoteBookId",
-                            chapterHref = chapter?.href,
-                            chapterTitle = chapter?.title,
-                            progress = state.scrollProgress,
-                            chapterIndex = state.currentChapterIndex,
-                            lineIndex = state.currentLineIndex,
-                            scrollOffset = state.currentScrollOffset
+                changeAnnotation(remoteBookId) {
+                    if (existing != null) {
+                        serverRepository.deleteBookmark(remoteBookId, existing.id)
+                    } else {
+                        val chapter = state.chapters.getOrNull(state.currentChapterIndex)
+                        serverRepository.createBookmark(
+                            remoteBookId, requireNotNull(state.remoteVersionId),
+                            ReaderBookmark(
+                                bookId = "server:" + remoteBookId,
+                                chapterHref = chapter?.href,
+                                chapterTitle = chapter?.title,
+                                progress = state.scrollProgress,
+                                chapterIndex = state.currentChapterIndex,
+                                lineIndex = state.currentLineIndex,
+                                scrollOffset = state.currentScrollOffset
+                            )
                         )
-                    ).onSuccess { loadCloudAnnotations(remoteBookId) }
+                    }
                 }
             } else {
                 val book = state.book ?: return@launch
@@ -551,8 +580,9 @@ class ReaderViewModel(
         val remoteBookId = _state.value.remoteBookId
         viewModelScope.launch {
             if (remoteBookId != null) {
-                serverRepository.deleteBookmark(remoteBookId, bookmark.id)
-                    .onSuccess { loadCloudAnnotations(remoteBookId) }
+                changeAnnotation(remoteBookId) {
+                    serverRepository.deleteBookmark(remoteBookId, bookmark.id)
+                }
             } else readerBookmarkRepository.remove(bookmark.id)
         }
     }
@@ -573,8 +603,9 @@ class ReaderViewModel(
         )
         viewModelScope.launch {
             if (remoteBookId != null) {
-                serverRepository.createHighlight(remoteBookId, highlight)
-                    .onSuccess { loadCloudAnnotations(remoteBookId) }
+                changeAnnotation(remoteBookId) {
+                    serverRepository.createHighlight(remoteBookId, requireNotNull(state.remoteVersionId), highlight)
+                }
             } else readerHighlightRepository.add(highlight)
         }
     }
@@ -583,16 +614,20 @@ class ReaderViewModel(
         val remoteBookId = _state.value.remoteBookId
         viewModelScope.launch {
             if (remoteBookId != null) {
-                serverRepository.deleteHighlight(remoteBookId, highlight.id)
-                    .onSuccess { loadCloudAnnotations(remoteBookId) }
+                changeAnnotation(remoteBookId) {
+                    serverRepository.deleteHighlight(remoteBookId, highlight.id)
+                }
             } else readerHighlightRepository.remove(highlight.id)
         }
     }
 
     fun openBookmark(bookmark: ReaderBookmark, rememberOrigin: Boolean = true) {
-        val targetIndex = bookmark.chapterIndex
-            ?: _state.value.chapters.indexOfFirst { it.href == bookmark.chapterHref }.takeIf { it >= 0 }
-            ?: return
+        val targetIndex = ReaderAnchor.chapter(
+            _state.value.chapters, bookmark.chapterHref, bookmark.chapterIndex
+        ) ?: run {
+            _state.update { it.copy(notice = "书签对应的章节已不可用") }
+            return
+        }
         val chapter = _state.value.chapters.getOrNull(targetIndex) ?: return
         if (rememberOrigin) rememberReadingPosition()
         val selectionRequestId = ++chapterSelectionRequestId
@@ -622,7 +657,7 @@ class ReaderViewModel(
             } else chapter
             if (selectionRequestId != chapterSelectionRequestId) return@launch
             val updatedChapters = _state.value.chapters.map { if (it.index == targetIndex) loaded else it }
-            _state.update {
+            updateChapters {
                 it.copy(
                     returnPositions = if (rememberOrigin) it.returnPositions else ReaderPositionHistory.consume(it.returnPositions, bookmark),
                     chapters = updatedChapters,
@@ -649,6 +684,29 @@ class ReaderViewModel(
     suspend fun search(query: String): List<ReaderSearchMatch> {
         if (query.isBlank()) return emptyList()
         val state = _state.value
+        if (state.structuredChapterIds.isNotEmpty() && state.remoteBookId != null &&
+            state.remoteVersionId != null
+        ) {
+            if (query.length > 512) {
+                _state.update { it.copy(notice = "结构化书籍搜索最多输入 512 个字符") }
+                return emptyList()
+            }
+            val response = runCatching {
+                serverRepository.searchStructured(state.remoteBookId, state.remoteVersionId, query)
+            }.getOrNull()
+            currentCoroutineContext().ensureActive()
+            if (response != null) {
+                val indices = state.structuredChapterIds.entries.associate { it.value to it.key }
+                val matches = response.matches.mapNotNull { hit ->
+                    indices[hit.chapterId]?.let { ReaderSearchMatch(it, hit.lineIndex) }
+                }
+                if (response.truncated) _state.update { it.copy(notice = "仅显示前 5000 个匹配段落") }
+                if (matches.size != response.matches.size) {
+                    _state.update { it.copy(notice = "目录已变化，请重新打开书籍") }
+                }
+                return matches
+            }
+        }
         val results = mutableListOf<ReaderSearchMatch>()
         var incomplete = false
         val file = epubFile
@@ -670,12 +728,12 @@ class ReaderViewModel(
                     currentCoroutineContext().ensureActive()
                     val item = if (chapter.content.isBlank() &&
                         isStructuredChapterOnDemand(state, chapter.index)
-                    ) loadStructuredChapter(chapter.index) else chapter
+                    ) loadStructuredChapter(chapter.index, cachedOnly = true) else chapter
                     if (item == null) incomplete = true else scan(item)
                 }
             }
         }
-        if (incomplete) _state.update { it.copy(notice = "部分章节未能读取，搜索结果可能不完整") }
+        if (incomplete) _state.update { it.copy(notice = "部分章节不可用，仅显示本机可读取的搜索结果") }
         return results
     }
 
@@ -687,7 +745,7 @@ class ReaderViewModel(
 
         fun publish(loaded: ReaderChapter) {
             if (selectionRequestId != chapterSelectionRequestId) return
-            _state.update { current ->
+            updateChapters { current ->
                 current.copy(
                     chapters = current.chapters.map { if (it.index == match.chapterIndex) loaded else it },
                     loadedChapters = listOf(loaded),
@@ -744,21 +802,41 @@ class ReaderViewModel(
         }
     }
 
-    private suspend fun loadCloudAnnotations(bookId: Long) {
-        val bookmarks = serverRepository.getBookmarks(bookId)
-        val highlights = serverRepository.getHighlights(bookId)
-        _state.update { state ->
-            state.copy(
-                bookmarks = bookmarks.getOrNull() ?: state.bookmarks,
-                highlights = highlights.getOrNull() ?: state.highlights
-            )
+    private suspend fun changeAnnotation(bookId: Long, change: suspend () -> Unit) {
+        try {
+            change()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(notice = "标注未能保存到本机，请重试") }
+            return
         }
+        loadCloudAnnotations(bookId, changed = true)
     }
 
-    private fun currentBookmark(state: ReaderUiState): ReaderBookmark? =
-        state.bookmarks.firstOrNull {
-            it.chapterIndex == state.currentChapterIndex && it.lineIndex == state.currentLineIndex
+    private suspend fun loadCloudAnnotations(bookId: Long, changed: Boolean = false) {
+        val version = _state.value.remoteVersionId ?: return
+        suspend fun display() {
+            val (marks, notes) = serverRepository.annotations(bookId, version)
+            _state.update { state ->
+                state.copy(
+                    bookmarks = marks.map { mark ->
+                        mark.copy(chapterIndex = ReaderAnchor.chapter(state.chapters, mark.chapterHref, mark.chapterIndex)
+                            ?: mark.chapterIndex)
+                    },
+                    highlights = notes
+                )
+            }
         }
+        try {
+            display()
+            serverRepository.refreshAnnotations(bookId, structuredCacheNamespace)
+            display()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            val message = if (changed) "标注已保存到本机，联网后重试同步" else "未能刷新标注，显示本机记录"
+            _state.update { it.copy(notice = message) }
+        }
+    }
 
     private fun rememberReadingPosition() {
         val current = _state.value
@@ -848,7 +926,7 @@ class ReaderViewModel(
                     _state.update { it.copy(notice = "下一章加载失败，请检查网络后重试") }
                     return@launch
                 }
-                _state.update {
+                updateChapters {
                     it.copy(
                         chapters = it.chapters.map { item -> if (item.index == nextIndex) loaded else item },
                         loadedChapters = ReaderChapterWindow.append(it.loadedChapters, loaded),
@@ -868,7 +946,7 @@ class ReaderViewModel(
                 val updatedChapters = _state.value.chapters.map {
                     if (it.index == nextIndex) loaded else it
                 }
-                _state.update {
+                updateChapters {
                     it.copy(
                         chapters = updatedChapters,
                         loadedChapters = ReaderChapterWindow.append(it.loadedChapters, loaded)
@@ -876,7 +954,7 @@ class ReaderViewModel(
                 }
             }
         } else {
-            _state.update {
+            updateChapters {
                 it.copy(
                     loadedChapters = ReaderChapterWindow.append(it.loadedChapters, nextChapter)
                 )
@@ -896,9 +974,9 @@ class ReaderViewModel(
         val previousChapter = state.chapters.getOrNull(previousIndex) ?: return
 
         fun prepend(loaded: ReaderChapter) {
-            _state.update { current ->
+            updateChapters { current ->
                 val window = ReaderChapterWindow.prepend(current.loadedChapters, loaded)
-                if (window === current.loadedChapters) return@update current
+                if (window === current.loadedChapters) return@updateChapters current
                 current.copy(
                     chapters = current.chapters.map {
                         if (it.index == previousIndex) loaded else it
@@ -964,17 +1042,27 @@ class ReaderViewModel(
         readingStartedAtMillis = if (readingActive) now - elapsed % 1000 else 0L
         val snapshot = _state.value
         viewModelScope.launch {
-            saveLock.withLock {
-                persistProgress(snapshot)
-                if (seconds > 0 && snapshot.hasReadableContent && !snapshot.isLoading) {
-                    snapshot.book?.let { bookRepository.addReadingDuration(it.id, seconds) }
-                    val remote = snapshot.remoteBookId ?: snapshot.book?.remoteBookId
-                    if (remote != null) {
-                        serverRepository.addReadingTime(remote, seconds, snapshot.remoteVersionId)
+            try {
+                saveLock.withLock {
+                    persistProgress(snapshot)
+                    if (seconds > 0 && snapshot.hasReadableContent && !snapshot.isLoading) {
+                        _state.update { current ->
+                            current.copy(
+                                remoteDuration = current.remoteDuration + seconds,
+                                book = current.book?.let { it.copy(readingDurationSeconds = it.readingDurationSeconds + seconds) }
+                            )
+                        }
+                        snapshot.book?.let { bookRepository.addReadingDuration(it.id, seconds) }
+                        val remote = snapshot.remoteBookId ?: snapshot.book?.remoteBookId
+                        if (remote != null) {
+                            serverRepository.queueTime(remote, seconds, snapshot.remoteVersionId)
+                        }
                     }
                 }
+                afterSave()
+            } catch (error: java.io.IOException) {
+                _state.update { it.copy(notice = "无法保存阅读位置，请检查设备空间后重试") }
             }
-            afterSave()
         }
     }
 
@@ -1212,27 +1300,15 @@ class ReaderViewModel(
         if (linkedRemoteBookId != null) {
             val chapterProgress = ((percent * state.chapters.size - state.currentChapterIndex) * 100)
                 .toInt().coerceIn(0, 100)
-            if (state.book != null) {
-                // 先持久化待同步进度，离线退出阅读不等待网络请求。
-                serverRepository.queueReadingProgress(
-                    bookId = linkedRemoteBookId,
-                    chapter = chapter?.href,
-                    chapterTitle = chapter?.title,
-                    chapterProgress = chapterProgress,
-                    totalProgress = (percent * 100).toInt(),
-                    locator = encodeRemoteLocator(state)
-                )
-            } else {
-                serverRepository.saveReadingProgress(
-                    bookId = linkedRemoteBookId,
-                    versionId = state.remoteVersionId,
-                    chapter = chapter?.href,
-                    chapterTitle = chapter?.title,
-                    chapterProgress = chapterProgress,
-                    totalProgress = (percent * 100).toInt(),
-                    locator = encodeRemoteLocator(state)
-                )
-            }
+            serverRepository.queueReadingProgress(
+                bookId = linkedRemoteBookId,
+                versionId = state.remoteVersionId,
+                chapter = chapter?.href,
+                chapterTitle = chapter?.title,
+                chapterProgress = chapterProgress,
+                totalProgress = (percent * 100).toInt(),
+                locator = encodeRemoteLocator(state)
+            )
         }
     }
 
@@ -1297,7 +1373,12 @@ class ReaderViewModel(
     }
 
     private suspend fun loadRemoteStructuredBook(bookId: Long, versionId: Long?) {
-        val manifest = serverRepository.getStructuredManifest(bookId, versionId).getOrNull()
+        val response = serverRepository.getStructuredManifest(bookId, versionId)
+        if (response.isFailure && response.exceptionOrNull() !is java.io.IOException) {
+            val status = (response.exceptionOrNull() as? retrofit2.HttpException)?.code()
+            if (status == 401 || status == 403) response.getOrThrow()
+        }
+        val manifest = response.getOrNull()
         val manifestLinks = manifest?.readingOrder.orEmpty()
         val networkEntries = manifestLinks.mapNotNull { link ->
             link.chapterId()?.let { chapterId ->
@@ -1413,7 +1494,7 @@ class ReaderViewModel(
         applyChapters(chapters, response.text)
     }
 
-    private suspend fun loadStructuredChapter(index: Int): ReaderChapter? {
+    private suspend fun loadStructuredChapter(index: Int, cachedOnly: Boolean = false): ReaderChapter? {
         val state = _state.value
         val bookId = state.remoteBookId ?: return null
         val versionId = state.remoteVersionId ?: return null
@@ -1428,6 +1509,7 @@ class ReaderViewModel(
             )
         }
         if (cachedContent != null) return placeholder.copy(content = cachedContent)
+        if (cachedOnly) return null
 
         val response = serverRepository.getStructuredChapter(bookId, chapterId, versionId)
             .getOrNull() ?: return null
@@ -1458,7 +1540,7 @@ class ReaderViewModel(
             if (it.index == index) loaded else it
         }
     ) {
-        _state.update {
+        updateChapters {
             it.copy(
                 chapters = chapters,
                 loadedChapters = listOf(loaded),
@@ -1488,7 +1570,7 @@ class ReaderViewModel(
             viewModelScope.launch {
                 val loaded = loadStructuredChapter(index)
                 if (loaded != null) {
-                    _state.update { current ->
+                    updateChapters { current ->
                         current.copy(chapters = current.chapters.map {
                             if (it.index == index) loaded else it
                         })
@@ -1510,7 +1592,8 @@ class ReaderViewModel(
         RemoteLocator(
             chapterIndex = json.optInt("chapterIndex").takeIf { json.has("chapterIndex") },
             lineIndex = json.optInt("lineIndex").takeIf { json.has("lineIndex") },
-            scrollOffset = json.optInt("scrollOffset", 0).coerceAtLeast(0)
+            scrollOffset = json.optInt("characterOffset", -1).takeIf { it >= 0 }
+                ?.let(ReaderAnchor::character) ?: json.optInt("scrollOffset", 0).coerceAtLeast(0)
         )
     }.getOrNull()
 
@@ -1518,7 +1601,8 @@ class ReaderViewModel(
         .put("type", "aibook-android")
         .put("chapterIndex", state.currentChapterIndex)
         .put("lineIndex", state.currentLineIndex)
-        .put("scrollOffset", state.currentScrollOffset)
+        .put("scrollOffset", ReaderAnchor.pixels(state.currentScrollOffset))
+        .put("characterOffset", ReaderAnchor.index(state.currentScrollOffset))
         .toString()
 
     private fun applyChapters(chapters: List<ReaderChapter>, fallbackText: String?) {
@@ -1589,7 +1673,7 @@ class ReaderViewModel(
                 val updatedChapters = _state.value.chapters.map {
                     if (it.index == nextIndex) loadedChapter else it
                 }
-                _state.update { it.copy(chapters = updatedChapters) }
+                updateChapters { it.copy(chapters = updatedChapters) }
             }
             prefetching.remove(nextIndex)
         }

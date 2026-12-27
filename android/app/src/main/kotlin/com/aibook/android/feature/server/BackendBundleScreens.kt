@@ -553,9 +553,9 @@ class BackendBookDetailViewModel(
         }
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
-            val bookResult = repository.getBookById(id)
+            val bookResult = repository.readerDetails(id)
             val shelfResult = repository.getShelf()
-            val versionsResult = repository.getBookVersions(id)
+            val versionsResult = runCatching { repository.readerVersions(id) }
             if (versionsResult.isFailure) {
                 _state.update { it.copy(loading = false, error = "版本列表读取失败，请重试") }
                 return@launch
@@ -563,7 +563,9 @@ class BackendBookDetailViewModel(
             val versions = versionsResult.getOrThrow()
             val selectedVersion = versions.firstOrNull { it.selected }
                 ?: versions.firstOrNull { it.primaryVersion } ?: versions.firstOrNull()
-            val progressResult = repository.getReadingProgress(id, selectedVersion?.id)
+            val progressResult = runCatching {
+                repository.readerProgress(id, requireNotNull(selectedVersion?.id))
+            }
             bookResult.onSuccess { book ->
                 val shelfIds = shelfResult.getOrNull()?.let { it.ungroupedBooks + it.groups.flatMap { group -> group.books } }
                     ?.mapNotNull { it.id }.orEmpty()
@@ -588,15 +590,21 @@ class BackendBookDetailViewModel(
         if (current.selectingVersion || current.selectedVersionId == versionId) return
         viewModelScope.launch {
             _state.update { it.copy(selectingVersion = true, message = null) }
-            repository.selectBookVersion(bookId, versionId).onSuccess {
-                val progress = repository.getReadingProgress(bookId, versionId)
+            val selection = repository.selectBookVersion(bookId, versionId)
+            val offline = selection.exceptionOrNull() is java.io.IOException
+            if (selection.isSuccess || offline) {
+                val progress = runCatching { repository.readerProgress(bookId, versionId) }
                 _state.update { state -> state.copy(
                     selectedVersionId = versionId,
                     progress = progress.getOrNull(),
-                    message = progress.exceptionOrNull()?.let { "当前版本进度读取失败，请重试" }
+                    message = when {
+                        progress.isFailure -> "当前版本进度读取失败，请重试"
+                        offline -> "离线查看已缓存版本，未更改云端默认版本"
+                        else -> null
+                    }
                 ) }
-            }.onFailure { error ->
-                _state.update { it.copy(message = error.message ?: "版本选择保存失败") }
+            } else {
+                _state.update { it.copy(message = selection.exceptionOrNull()?.message ?: "版本选择保存失败") }
             }
             _state.update { it.copy(selectingVersion = false) }
         }

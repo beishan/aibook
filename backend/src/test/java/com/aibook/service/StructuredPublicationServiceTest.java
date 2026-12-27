@@ -32,6 +32,15 @@ class StructuredPublicationServiceTest {
         ObjectMapper objectMapper = new ObjectMapper();
         StructuredPublicationService service = new StructuredPublicationService(repository, objectMapper);
 
+        var results = service.search(version, "段");
+        assertThat(results.matches()).containsExactly(
+                new StructuredPublicationService.SearchHit(11L, 0),
+                new StructuredPublicationService.SearchHit(11L, 1),
+                new StructuredPublicationService.SearchHit(12L, 0),
+                new StructuredPublicationService.SearchHit(12L, 1));
+        assertThat(results.truncated()).isFalse();
+        assertThat(service.search(version, ".*").matches()).isEmpty();
+
         var content = service.processedContent(version);
         var chapterInfo = objectMapper.readTree(content.get("chapterInfo"));
         var manifest = service.manifest(book, version);

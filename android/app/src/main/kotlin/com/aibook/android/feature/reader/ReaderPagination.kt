@@ -1,6 +1,8 @@
 package com.aibook.android.feature.reader
 
-internal data class PageFragment(val line: Int, val text: String, val offset: Int)
+import com.aibook.android.core.reader.ReaderAnchor
+
+internal data class PageFragment(val line: Int, val text: String, val offset: Int, val start: Int)
 
 internal data class ReaderPageContent(
     val chapterIndex: Int,
@@ -11,7 +13,19 @@ internal data class ReaderPageContent(
     val startLineIndex = fragments.firstOrNull()?.line ?: 0
     val endLineIndex = fragments.lastOrNull()?.line ?: 0
     val offset = fragments.firstOrNull()?.offset ?: 0
+    val anchor = fragments.firstOrNull()?.let { ReaderAnchor.character(it.start) } ?: 0
     val key = "page_${chapterIndex}_${startLineIndex}_${offset}_${fragments.isEmpty()}"
+}
+
+internal fun List<ReaderPageContent>.findPage(chapter: Int, line: Int, offset: Int): Int {
+    val first = indexOfFirst { it.chapterIndex == chapter }
+    if (line == 0 && offset == 0) return first
+    val character = ReaderAnchor.index(offset)
+    return indexOfLast { page ->
+        page.chapterIndex == chapter && page.fragments.any {
+            it.line == line && if (character != null) it.start <= character else it.offset <= offset
+        }
+    }.takeIf { it >= 0 } ?: first
 }
 
 internal data class MeasuredLine(val end: Int, val bottom: Int)
@@ -53,7 +67,7 @@ internal fun paginateChapter(
                 last++
             }
             val end = lines[last].end
-            fragments += PageFragment(index, text.substring(start, end), offset)
+            fragments += PageFragment(index, text.substring(start, end), offset, start)
             used += lines[last].bottom - offset
             offset = lines[last].bottom
             start = end

@@ -61,7 +61,7 @@ fun RemoteBookReaderRoute(bookId: Long, onBack: () -> Unit, initialVersionId: Lo
         loading = true
         error = null
         try {
-            val loadedVersions = repository.getBookVersions(bookId).getOrThrow()
+            val loadedVersions = repository.readerVersions(bookId)
             val openedVersionId = activeVersionId.takeIf { opened } ?: initialVersionId
             val missingOpenedVersion = openedVersionId != null && loadedVersions.none { it.id == openedVersionId }
             val selected = resolveReaderVersion(loadedVersions,
@@ -169,7 +169,8 @@ fun RemoteBookReaderRoute(bookId: Long, onBack: () -> Unit, initialVersionId: Lo
                         error = null
                         scope.launch {
                             try {
-                                repository.selectBookVersion(bookId, target.id).getOrThrow()
+                                val selection = repository.selectBookVersion(bookId, target.id)
+                                if (selection.exceptionOrNull() !is java.io.IOException) selection.getOrThrow()
                                 activeVersionId = target.id
                                 source = RemoteReaderSource.Cloud
                                 opened = true

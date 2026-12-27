@@ -73,6 +73,13 @@ interface BookApi {
         @Query("versionId") versionId: Long? = null
     ): ProcessedContentResponse
 
+    @retrofit2.http.POST("api/books/{id}/structured/search")
+    suspend fun searchStructured(
+        @Path("id") id: Long,
+        @Query("versionId") versionId: Long,
+        @retrofit2.http.Body request: Map<String, String>
+    ): com.aibook.android.core.network.api.dto.StructuredSearchResult
+
     @GET("api/books/{id}/structured/manifest")
     suspend fun getStructuredManifest(
         @Path("id") id: Long,

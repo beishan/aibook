@@ -173,6 +173,27 @@ class ServerApiContractTest {
         }
     }
 
+    @Test
+    fun structuredSearchSendsQueryOnlyInBodyAndRestoresLineNumbers() = runSuspend {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody(
+            """{"matches":[{"chapterId":42,"lineIndex":3}],"truncated":false}"""
+        ))
+        server.start()
+        try {
+            val api = ApiServiceFactory.createBookApi(retrofit(server, "jwt"))
+            val result = api.searchStructured(7, 9, mapOf("query" to "正文"))
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/books/7/structured/search?versionId=9", request.path)
+            assertTrue(request.body.readUtf8().contains("正文"))
+            assertEquals(42L, result.matches.single().chapterId)
+            assertEquals(3, result.matches.single().lineIndex)
+        } finally {
+            server.close()
+        }
+    }
+
     private fun retrofit(server: MockWebServer, token: String?) = ApiServiceFactory.createRetrofit(
         server.url("/").toString(),
         ApiServiceFactory.createOkHttpClient(object : AuthTokenProvider {

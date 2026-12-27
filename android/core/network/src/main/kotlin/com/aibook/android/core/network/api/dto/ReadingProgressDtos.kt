@@ -28,5 +28,6 @@ data class SaveProgressRequest(
 
 @Serializable
 data class UpdateReadingTimeRequest(
-    val seconds: Long
+    val seconds: Long,
+    val sessionId: String? = null
 )

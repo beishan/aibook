@@ -26,9 +26,16 @@ import com.aibook.android.core.network.api.dto.ReadingProgressDTO
 import com.aibook.android.core.network.api.dto.ShelfOverviewDTO
 import com.aibook.android.core.network.api.dto.BookListDTO
 import com.aibook.android.core.network.api.dto.BookmarkDTO
-import com.aibook.android.core.network.api.dto.CreateBookmarkRequest
-import com.aibook.android.core.network.api.dto.CreateHighlightRequest
+import com.aibook.android.core.network.api.dto.ReaderSnapshot
+import com.aibook.android.core.network.api.dto.ReaderTimeEntry
+import com.aibook.android.core.network.api.dto.BookVersionDTO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 import com.aibook.android.core.network.api.dto.HighlightDTO
+import com.aibook.android.core.reader.ReaderAnchor
 import com.aibook.android.core.reader.ReaderBookmark
 import com.aibook.android.core.reader.ReaderHighlight
 import kotlinx.coroutines.flow.Flow
@@ -441,17 +448,23 @@ class ServerRepository(
     suspend fun getReadingProgress(
         bookId: Long,
         versionId: Long? = null
-    ): Result<ReadingProgressDTO> {
+    ): Result<ReadingProgressDTO> = progressMutex.withLock {
         val remote = runCatching { getReadingProgressApi().getProgress(bookId, versionId) }
         val current = remote.getOrNull() ?: return remote
         val pending = serverConfigStore.pendingReadingProgress(bookId, versionId) ?: return remote
         val remoteUpdatedAt = current.updatedAt.toEpochMillisOrNull()
         if (remoteUpdatedAt != null && pending.savedAtEpochMillis < remoteUpdatedAt) {
-            serverConfigStore.clearPendingReadingProgress(bookId, versionId)
+            serverConfigStore.clearPendingReadingProgress(bookId, versionId, pending.savedAtEpochMillis)
             return remote
         }
         val flushed = flushPendingReadingProgress(bookId, versionId, pending)
-        return if (flushed.isSuccess) flushed else remote
+        val saved = flushed.getOrNull() ?: return remote
+        if (versionId != null) {
+            journal.edit(structuredCacheNamespace(), bookId) {
+                it.copy(progress = it.progress + (versionId to saved))
+            }
+        }
+        return flushed
     }
 
     suspend fun addReadingTime(
@@ -484,7 +497,7 @@ class ServerRepository(
                     pending.locator
                 )
             )
-        }.onSuccess { serverConfigStore.clearPendingReadingProgress(bookId, versionId) }
+        }.onSuccess { serverConfigStore.clearPendingReadingProgress(bookId, versionId, pending.savedAtEpochMillis) }
 
     suspend fun syncPendingReadingProgress(): ProgressSyncResult {
         val pendingItems = serverConfigStore.pendingReadingProgresses()
@@ -545,48 +558,158 @@ class ServerRepository(
     suspend fun deleteBookList(listId: Long): Result<Unit> =
         runCatching { getServerLibraryApi().deleteBookList(listId) }
 
-    suspend fun getBookmarks(bookId: Long): Result<List<ReaderBookmark>> = runCatching {
-        getAnnotationApi().getBookmarks(bookId).map { it.toReaderBookmark(bookId) }
+    private val journal by lazy { ReaderJournal(serverConfigStore.readerFiles) }
+    private val progressMutex = Mutex()
+    private val durationMutex = Mutex()
+
+    suspend fun searchStructured(book: Long, version: Long, query: String) =
+        getBookApi().searchStructured(book, version, mapOf("query" to query))
+
+    suspend fun readerVersions(bookId: Long): List<BookVersionDTO> {
+        val account = structuredCacheNamespace()
+        val result = getBookVersions(bookId)
+        val versions = result.getOrNull()
+        if (versions != null) {
+            journal.edit(account, bookId) { it.copy(versions = versions) }
+            return versions
+        }
+        val failure = result.exceptionOrNull()
+        if (failure !is java.io.IOException) throw requireNotNull(failure)
+        return journal.read(account, bookId).versions.ifEmpty { throw failure }
     }
 
-    suspend fun createBookmark(bookId: Long, bookmark: ReaderBookmark): Result<ReaderBookmark> = runCatching {
-        getAnnotationApi().createBookmark(
-            bookId,
-            CreateBookmarkRequest(
-                title = bookmark.chapterTitle ?: "书签",
-                excerpt = bookmark.chapterTitle,
-                chapter = bookmark.chapterTitle,
-                chapterIndex = bookmark.chapterIndex?.plus(1),
-                cfi = bookmarkLocator(bookmark),
-                scrollPosition = bookmark.scrollOffset.toLong(),
-                page = 1
+    suspend fun readerDetails(bookId: Long): Result<BookDTO> {
+        val result = getBookById(bookId)
+        val details = result.getOrNull()
+        if (details != null && details.title.isNotBlank()) cacheReaderTitle(bookId, details.title)
+        if (result.exceptionOrNull() !is java.io.IOException) return result
+        val cached = cachedReader(bookId)
+        val title = cached.title ?: return result
+        return Result.success(BookDTO(id = bookId, title = title))
+    }
+
+    suspend fun cachedReader(bookId: Long) = journal.read(structuredCacheNamespace(), bookId)
+
+    suspend fun cacheReaderTitle(bookId: Long, title: String) {
+        journal.edit(structuredCacheNamespace(), bookId) { it.copy(title = title) }
+    }
+
+    suspend fun readerProgress(bookId: Long, versionId: Long): ReadingProgressDTO {
+        val account = structuredCacheNamespace()
+        val result = getReadingProgress(bookId, versionId)
+        val remote = result.getOrNull()
+        if (remote != null) {
+            journal.edit(account, bookId) { it.copy(progress = it.progress + (versionId to remote)) }
+        } else if (result.exceptionOrNull() !is java.io.IOException) {
+            throw requireNotNull(result.exceptionOrNull())
+        }
+        val cached = remote ?: journal.read(account, bookId).progress[versionId]
+        val pending = serverConfigStore.pendingReadingProgress(bookId, versionId)
+        if (pending != null) {
+            return (cached ?: ReadingProgressDTO()).copy(
+                currentChapter = pending.chapter, currentChapterTitle = pending.chapterTitle,
+                totalProgress = pending.totalProgress, chapterProgress = pending.chapterProgress,
+                locator = pending.locator
             )
-        ).toReaderBookmark(bookId)
+        }
+        return cached ?: result.getOrThrow()
     }
 
-    suspend fun deleteBookmark(bookId: Long, bookmarkId: String): Result<Unit> = runCatching {
-        getAnnotationApi().deleteBookmark(bookId, bookmarkId.serverAnnotationId())
+    suspend fun queueTime(book: Long, seconds: Long, version: Long?) {
+        if (seconds <= 0) return
+        val entry = ReaderTimeEntry(version, seconds, UUID.randomUUID().toString())
+        journal.edit(structuredCacheNamespace(), book) { it.copy(times = it.times + entry) }
+        onPendingProgress()
     }
 
-    suspend fun getHighlights(bookId: Long): Result<List<ReaderHighlight>> = runCatching {
-        getAnnotationApi().getHighlights(bookId).map { it.toReaderHighlight(bookId) }
+    suspend fun syncReaderChanges(): Boolean {
+        val account = structuredCacheNamespace()
+        var success = true
+        for (book in journal.pending(account)) {
+            val result = runCatching {
+                durationMutex.withLock {
+                    for (entry in journal.read(account, book).times) {
+                        check(account == structuredCacheNamespace())
+                        getReadingProgressApi().updateReadingTime(
+                            book, entry.version, UpdateReadingTimeRequest(entry.seconds, entry.session)
+                        )
+                        journal.edit(account, book) { it.copy(times = it.times - entry) }
+                    }
+                }
+                if (journal.read(account, book).pending) refreshAnnotations(book, account)
+            }
+            if (result.isFailure) {
+                currentCoroutineContext().ensureActive()
+                success = false
+            }
+        }
+        return success
     }
 
-    suspend fun createHighlight(bookId: Long, highlight: ReaderHighlight): Result<ReaderHighlight> = runCatching {
-        getAnnotationApi().createHighlight(
-            bookId,
-            CreateHighlightRequest(
-                cfiRange = highlightLocator(highlight),
-                text = highlight.excerpt,
-                color = String.format("#%06X", highlight.color and 0xFFFFFF),
-                chapter = highlight.chapterHref,
-                note = highlight.note
+    suspend fun refreshAnnotations(bookId: Long, account: String) {
+        journal.sync(account, bookId, getAnnotationApi()) {
+            check(account == structuredCacheNamespace())
+        }
+    }
+
+    private suspend fun changeNotes(book: Long, change: (ReaderSnapshot) -> ReaderSnapshot) {
+        journal.edit(structuredCacheNamespace(), book, change)
+        onPendingProgress()
+    }
+
+    private fun localId() = -kotlin.random.Random.nextLong(1, Long.MAX_VALUE)
+
+    suspend fun createBookmark(bookId: Long, version: Long, bookmark: ReaderBookmark) {
+        val mark = BookmarkDTO(
+            id = localId(), title = bookmark.chapterTitle ?: "书签", excerpt = bookmark.chapterTitle,
+            chapter = bookmark.chapterTitle, chapterIndex = bookmark.chapterIndex?.plus(1),
+            cfi = bookmarkLocator(bookmark, version), scrollPosition = ReaderAnchor.pixels(bookmark.scrollOffset).toLong(),
+            page = 1, createdAt = LocalDateTime.now().toString()
+        )
+        changeNotes(bookId) { it.copy(bookmarks = listOf(mark) + it.bookmarks) }
+    }
+
+    suspend fun deleteBookmark(bookId: Long, bookmarkId: String) {
+        val id = bookmarkId.serverAnnotationId()
+        changeNotes(bookId) {
+            it.copy(
+                bookmarks = it.bookmarks.filterNot { mark -> mark.id == id },
+                cancelledMarks = it.cancelledMarks + it.bookmarks
+                    .filter { mark -> mark.id == id && id < 0 }.mapNotNull { mark -> mark.cfi },
+                deletedBookmarks = if (id > 0) it.deletedBookmarks + id else it.deletedBookmarks
             )
-        ).toReaderHighlight(bookId)
+        }
     }
 
-    suspend fun deleteHighlight(bookId: Long, highlightId: String): Result<Unit> = runCatching {
-        getAnnotationApi().deleteHighlight(bookId, highlightId.serverAnnotationId())
+    suspend fun createHighlight(bookId: Long, version: Long, highlight: ReaderHighlight) {
+        val note = HighlightDTO(
+            id = localId(), cfiRange = highlightLocator(highlight, version),
+            text = highlight.excerpt, color = String.format("#%06X", highlight.color and 0xFFFFFF),
+            chapter = highlight.chapterHref, note = highlight.note, createdAt = LocalDateTime.now().toString()
+        )
+        changeNotes(bookId) { it.copy(highlights = listOf(note) + it.highlights) }
+    }
+
+    suspend fun deleteHighlight(bookId: Long, highlightId: String) {
+        val id = highlightId.serverAnnotationId()
+        changeNotes(bookId) {
+            it.copy(
+                highlights = it.highlights.filterNot { note -> note.id == id },
+                cancelledNotes = it.cancelledNotes + it.highlights
+                    .filter { note -> note.id == id && id < 0 }.map { note -> note.cfiRange },
+                deletedHighlights = if (id > 0) it.deletedHighlights + id else it.deletedHighlights
+            )
+        }
+    }
+
+    suspend fun annotations(book: Long, version: Long): Pair<List<ReaderBookmark>, List<ReaderHighlight>> {
+        val snapshot = cachedReader(book)
+        fun belongs(locator: String?): Boolean {
+            val stored = locator.jsonObjectOrNull()?.optLong("versionId")?.takeIf { it > 0 }
+            return snapshot.belongsTo(stored, version)
+        }
+        return snapshot.bookmarks.filter { belongs(it.cfi) }.map { it.toReaderBookmark(book) } to
+            snapshot.highlights.filter { belongs(it.cfiRange) }.map { it.toReaderHighlight(book) }
     }
 
     fun resolveCoverUrl(coverUrl: String?): String? {
@@ -694,7 +817,9 @@ class ServerRepository(
             chapterIndex = locator?.optInt("chapterIndex")?.takeIf { locator.has("chapterIndex") }
                 ?: chapterIndex?.minus(1)?.coerceAtLeast(0),
             lineIndex = locator?.optInt("lineIndex", 0)?.coerceAtLeast(0) ?: 0,
-            scrollOffset = locator?.optInt("scrollOffset", scrollPosition?.toInt() ?: 0)?.coerceAtLeast(0) ?: 0,
+            scrollOffset = locator?.optInt("characterOffset", -1)?.takeIf { it >= 0 }
+                ?.let(ReaderAnchor::character)
+                ?: (locator?.optInt("scrollOffset") ?: scrollPosition?.toInt() ?: 0).coerceAtLeast(0),
             createdAt = createdAt.toInstantOrNow()
         )
     }
@@ -716,15 +841,20 @@ class ServerRepository(
         )
     }
 
-    private fun bookmarkLocator(bookmark: ReaderBookmark): String = JSONObject()
+    private fun bookmarkLocator(bookmark: ReaderBookmark, version: Long): String = JSONObject()
+        .put("versionId", version)
+        .put("mutationId", bookmark.id)
         .put("href", bookmark.chapterHref)
         .put("chapterIndex", bookmark.chapterIndex)
         .put("lineIndex", bookmark.lineIndex)
-        .put("scrollOffset", bookmark.scrollOffset)
+        .put("scrollOffset", ReaderAnchor.pixels(bookmark.scrollOffset))
+        .put("characterOffset", ReaderAnchor.index(bookmark.scrollOffset))
         .put("progress", bookmark.progress)
         .toString()
 
-    private fun highlightLocator(highlight: ReaderHighlight): String = JSONObject()
+    private fun highlightLocator(highlight: ReaderHighlight, version: Long): String = JSONObject()
+        .put("versionId", version)
+        .put("mutationId", highlight.id)
         .put("href", highlight.chapterHref)
         .put("chapterIndex", highlight.chapterIndex)
         .put("lineIndex", highlight.lineIndex)

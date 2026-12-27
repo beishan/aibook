@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.Map;
 
@@ -36,6 +38,15 @@ public class StructuredPublicationController {
             @PathVariable Long bookId, @RequestParam(required = false) Long versionId) {
         Context context = context(authentication, bookId, versionId);
         return ResponseEntity.ok(publicationService.manifest(context.book(), context.version()));
+    }
+
+    @PostMapping("/search")
+    public StructuredPublicationService.SearchResult search(
+            Authentication authentication, @PathVariable Long bookId,
+            @RequestParam(required = false) Long versionId,
+            @RequestBody Map<String, String> request) {
+        Context context = context(authentication, bookId, versionId);
+        return publicationService.search(context.version(), request.get("query"));
     }
 
     @GetMapping(value = "/chapters/{chapterId}", produces = MediaType.APPLICATION_JSON_VALUE)

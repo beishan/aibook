@@ -101,6 +101,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.Modifier
+import com.aibook.android.core.reader.ReaderAnchor
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.TextLayoutResult
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import com.aibook.android.core.reader.ReaderProgressCalculator
@@ -188,6 +195,10 @@ private data class ReaderVisiblePosition(
     val scrollOffset: Int,
     val atEnd: Boolean
 )
+
+private fun ReaderHighlight.matches(chapter: ReaderChapter, line: Int): Boolean =
+    lineIndex == line && if (chapterHref.isNullOrBlank()) chapterIndex == chapter.index
+    else chapterHref == chapter.href
 
 private data class HighlightDraft(val chapter: ReaderChapter, val lineIndex: Int, val text: String)
 
@@ -319,7 +330,10 @@ fun ReaderScreen(
                         viewModel.saveProgressThen(choose)
                     }
                 },
-                onOpenContents = { panel = ReaderPanel.Contents },
+                onOpenContents = {
+                    viewModel.saveProgress()
+                    panel = ReaderPanel.Contents
+                },
                 onOpenSettings = { panel = ReaderPanel.Settings },
                 onOpenTheme = { panel = ReaderPanel.Theme },
                 onProgressChange = viewModel::updateScrollProgress,
@@ -423,7 +437,7 @@ private fun ReaderMainPage(
         searchMatchIndex = -1
         searching = searchVisible && searchQuery.isNotBlank()
         if (searching) {
-            delay(400)
+            delay(450)
             try {
                 searchMatches = search(searchQuery.trim())
             } finally {
@@ -432,6 +446,7 @@ private fun ReaderMainPage(
         }
     }
 
+    val layouts = remember { mutableStateMapOf<String, TextLayoutResult>() }
     var restoredInitialPosition by remember(state.book?.id, state.remoteBookId) { mutableStateOf(false) }
 
     var appliedChapterNavigationId by remember(state.book?.id, state.remoteBookId) {
@@ -466,7 +481,18 @@ private fun ReaderMainPage(
                     (if (state.chapters.getOrNull(target)?.imageUri != null) 1 else 0)
             } else start
             snapshotFlow { scrollState.layoutInfo.totalItemsCount }.first { it > 0 }
-            scrollState.scrollToItem(targetItem, state.currentScrollOffset.coerceAtLeast(0))
+            scrollState.scrollToItem(targetItem, ReaderAnchor.pixels(state.currentScrollOffset))
+            val character = ReaderAnchor.index(state.currentScrollOffset)
+            if (character != null && character > 0) {
+                val key = "p_" + target + "_" + state.currentLineIndex
+                val layout = kotlinx.coroutines.withTimeoutOrNull(1000) {
+                    snapshotFlow { layouts[key] }.first { it != null }
+                }
+                if (layout != null) {
+                    val line = layout.getLineForOffset(character.coerceAtMost(layout.layoutInput.text.length))
+                    scrollState.scrollToItem(targetItem, layout.getLineTop(line).toInt())
+                }
+            }
             restoredInitialPosition = true
             appliedChapterNavigationId = navigationId
         }
@@ -505,6 +531,7 @@ private fun ReaderMainPage(
                     textAlign = TextAlign.Center
                 )
                 state.hasReadableContent -> ReaderTextContent(
+                    layouts = layouts,
                     state = state,
                     settings = settings,
                     scrollState = scrollState,
@@ -566,7 +593,7 @@ private fun ReaderMainPage(
                     .fillMaxWidth()
             ) {
                 ReaderTopBar(
-                    title = state.book?.title ?: "在线书籍",
+                    title = state.book?.title ?: state.remoteTitle ?: "在线书籍",
                     versionLabel = versionLabel,
                     onChooseVersion = if (state.isLoading) null else onChooseVersion,
                     chapterTitle = state.currentChapterTitle,
@@ -830,6 +857,7 @@ private fun ReaderSearchBar(
 
 @Composable
 private fun ReaderTextContent(
+    layouts: MutableMap<String, TextLayoutResult>,
     state: ReaderUiState,
     settings: ReaderSettings,
     scrollState: androidx.compose.foundation.lazy.LazyListState,
@@ -929,10 +957,17 @@ private fun ReaderTextContent(
             )
             position?.takeIf { (chapterIndex, _) -> loadedChapters.any { it.index == chapterIndex } }
                 ?.let { (chapterIndex, lineIndex) ->
+                    val key = scrollState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
+                    val layout = key?.let(layouts::get)
+                    val pixels = scrollState.firstVisibleItemScrollOffset
+                    val offset = if (layout == null) pixels else {
+                        val line = layout.getLineForVerticalPosition(pixels.toFloat())
+                        ReaderAnchor.character(layout.getLineStart(line))
+                    }
                     ReaderVisiblePosition(
                         chapterIndex = chapterIndex,
                         lineIndex = lineIndex,
-                        scrollOffset = scrollState.firstVisibleItemScrollOffset,
+                        scrollOffset = offset,
                         atEnd = !scrollState.canScrollForward && chapterIndex == state.chapters.lastIndex
                     )
                 }
@@ -992,9 +1027,12 @@ private fun ReaderTextContent(
                 }
             }
             items(paragraphs.size, key = { "p_${chapter.index}_$it" }) { index ->
-                val highlight = state.highlights.firstOrNull { it.chapterIndex == chapter.index && it.lineIndex == index }
+                val key = "p_" + chapter.index + "_" + index
+                DisposableEffect(key) { onDispose { layouts.remove(key) } }
+                val highlight = state.highlights.firstOrNull { it.matches(chapter, index) }
                 Text(
                     text = paragraphs[index],
+                    onTextLayout = { layouts[key] = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(highlight?.let { Color(it.color) } ?: Color.Transparent)
@@ -1009,7 +1047,7 @@ private fun ReaderTextContent(
                     lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
                     fontFamily = fontFamily,
                     letterSpacing = 0.sp,
-                    style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT)
+                    style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT || state.remoteFormat == "txt")
                 )
             }
         }
@@ -1032,7 +1070,8 @@ private fun ReaderPagedContent(
     onMenuTap: () -> Unit
 ) {
     val fontFamily = rememberReaderFontFamily(settings)
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val measurementLock = remember(measurer) { kotlinx.coroutines.sync.Mutex() }
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val horizontalPadding = if (landscape) {
@@ -1057,22 +1096,33 @@ private fun ReaderPagedContent(
         val gapPx = with(density) { gap.roundToPx() }
         val bounds = Constraints(maxWidth = width.coerceAtLeast(1))
         val pages = chapterParagraphs.flatMap { (chapter, paragraphs) ->
-            androidx.compose.runtime.key(chapter.index) {
-                remember(chapter, paragraphs, bounds, height, gapPx, bodyStyle, titleStyle, measurer) {
-                    paginateChapter(
-                        chapter.index, chapter.title, chapter.imageUri, paragraphs, height, gapPx,
-                        measurer.measure(chapter.title, titleStyle, constraints = bounds).size.height
-                    ) { text ->
-                        val layout = measurer.measure(text, bodyStyle, constraints = bounds)
-                        List(layout.lineCount) { row ->
-                            MeasuredLine(
-                                layout.getLineEnd(row),
-                                kotlin.math.ceil(layout.getLineBottom(row)).toInt()
-                            )
+            androidx.compose.runtime.key(chapter.index, bodyStyle, titleStyle, bounds, height, gapPx, measurer) {
+                val measured by produceState<List<ReaderPageContent>>(emptyList(), chapter, paragraphs) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        measurementLock.withLock {
+                            val job = currentCoroutineContext()
+                            paginateChapter(
+                                chapter.index, chapter.title, chapter.imageUri, paragraphs, height, gapPx,
+                                measurer.measure(chapter.title, titleStyle, constraints = bounds).size.height
+                            ) { text ->
+                                job.ensureActive()
+                                val layout = measurer.measure(text, bodyStyle, constraints = bounds)
+                                List(layout.lineCount) { row ->
+                                    MeasuredLine(
+                                        layout.getLineEnd(row),
+                                        kotlin.math.ceil(layout.getLineBottom(row)).toInt()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+                measured
             }
+        }
+        if (pages.none { it.chapterIndex == state.currentChapterIndex }) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+            return@BoxWithConstraints
         }
         val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
         val ripple = if (settings.pageTurnMode == PageTurnMode.RIPPLE) currentRippleOptions() else null
@@ -1110,15 +1160,8 @@ private fun ReaderPagedContent(
             val targetChapterIndex = navigation?.chapterIndex ?: state.currentChapterIndex
             val targetLineIndex = navigation?.lineIndex ?: state.currentLineIndex
             val targetOffset = state.currentScrollOffset
-            val firstPage = pages.indexOfFirst { it.chapterIndex == targetChapterIndex }
-            val targetPage = if (targetLineIndex == 0 && targetOffset == 0 && firstPage >= 0) firstPage
-            else pages.indexOfLast {
-                it.chapterIndex == targetChapterIndex && targetLineIndex in it.startLineIndex..it.endLineIndex &&
-                    (targetLineIndex > it.startLineIndex || it.offset <= targetOffset) &&
-                    it.fragments.isNotEmpty()
-            }.takeIf { it >= 0 }
-                ?: pages.indexOfFirst { it.chapterIndex == targetChapterIndex }.takeIf { it >= 0 }
-                ?: return@LaunchedEffect
+            val targetPage = pages.findPage(targetChapterIndex, targetLineIndex, targetOffset)
+            if (targetPage < 0) return@LaunchedEffect
             pagerState.scrollToPage(targetPage)
             appliedNavigationId = requestId
             restoredInitialPage = true
@@ -1147,7 +1190,7 @@ private fun ReaderPagedContent(
                 val firstPage = pages.indexOfFirst { it.chapterIndex == page.chapterIndex }
                 val lastPage = pages.indexOfLast { it.chapterIndex == page.chapterIndex }
                 onReadingPositionChanged(
-                    page.chapterIndex, page.startLineIndex, page.offset, lastPage - firstPage + 1,
+                    page.chapterIndex, page.startLineIndex, page.anchor, lastPage - firstPage + 1,
                     pageIndex == pages.lastIndex && page.chapterIndex == state.chapters.lastIndex,
                     pageIndex - firstPage
                 )
@@ -1270,7 +1313,7 @@ private fun ReaderPagedContent(
                     }
                     page.fragments.forEach { fragment ->
                         val highlight = state.highlights.firstOrNull {
-                            it.chapterIndex == page.chapterIndex && it.lineIndex == fragment.line
+                            it.matches(state.chapters[page.chapterIndex], fragment.line)
                         }
                         val chapter = chapterParagraphs.first { it.first.index == page.chapterIndex }
                         val press = if (touchLocked) Modifier else Modifier.pointerInput(page.key, fragment) {
@@ -1546,7 +1589,7 @@ private fun ReaderContentsPage(
     onOpenBookmarks: () -> Unit,
     onChapterClick: (Int) -> Unit
 ) {
-    val chapters = normalizedChapters(state)
+    val chapters = state.chapters
     val colors = readerColors(state.settings.theme)
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1739,7 +1782,7 @@ private fun ClassicContentsList(
                     title = chapter.title,
                     selected = chapter.index == state.currentChapterIndex,
                     locked = false,
-                    progressText = chapterProgressText(chapter.index, state.currentChapterIndex, state.scrollProgress),
+                    progressText = chapterProgressText(chapter.index, state.currentChapterIndex, state.chapterPercent),
                     colors = colors,
                     onClick = { onChapterClick(chapter.index) }
                 )
@@ -2104,9 +2147,9 @@ private fun ContentsProgressCard(state: ReaderUiState) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("继续阅读", color = DesignTokens.Accent, fontWeight = FontWeight.Bold)
-                Text(currentChapterTitle(state), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("本章进度 ${(state.scrollProgress * 100).toInt()}% · 已读 ${readingDurationLabel(state.book?.readingDurationSeconds ?: 0)}", color = DesignTokens.SoftText)
-                WarmProgress(state.scrollProgress, Modifier.fillMaxWidth())
+                Text(state.currentChapterTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("本章进度 ${(state.chapterPercent * 100).toInt()}% · 已读 ${readingDurationLabel(state.book?.readingDurationSeconds ?: state.remoteDuration)}", color = DesignTokens.SoftText)
+                WarmProgress(state.chapterPercent, Modifier.fillMaxWidth())
             }
             Spacer(
                 Modifier
@@ -2282,7 +2325,7 @@ private fun ReadingSettingsPage(
                         viewModel::setShowContentsProgress
                     )
                 }
-                if (state.book?.format == BookFormat.TXT) {
+                if (state.book?.format == BookFormat.TXT || state.remoteFormat == "txt") {
                     item { SwitchSetting("压缩 TXT 空行", "连续空白行最多保留一行", settings.compressTxtBlankLines, viewModel::setCompressTxtBlankLines) }
                     item { SwitchSetting("智能合并短行", "合并同段内被硬换行拆开的短句", settings.mergeTxtShortLines, viewModel::setMergeTxtShortLines) }
                     item { SwitchSetting("首行缩进", "正文段落首行缩进两个汉字", settings.indentTxtParagraphs, viewModel::setIndentTxtParagraphs) }
@@ -2354,7 +2397,7 @@ private fun ReaderTypographyPreview(state: ReaderUiState, isLandscape: Boolean) 
     val settings = state.settings
     val palette = readerColors(settings.theme)
     val fontFamily = rememberReaderFontFamily(settings)
-    val isTxt = state.book?.format == BookFormat.TXT
+    val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
     val sample = remember(state.loadedChapters, state.currentChapterIndex) {
         state.loadedChapters.firstOrNull { it.index == state.currentChapterIndex }
             ?.content?.take(1200)?.takeIf { it.isNotBlank() }
@@ -3054,29 +3097,6 @@ private fun readerColors(theme: ReaderTheme): ReaderPalette = when (theme) {
         foreground = Color(0xFFE8E1D4),
         muted = Color(0xFFC0B9AD),
         divider = Color(0xFF34302C)
-    )
-}
-
-private fun currentChapterTitle(state: ReaderUiState): String =
-    state.chapters.getOrNull(state.currentChapterIndex)?.title
-        ?: state.book?.progress?.chapterTitle
-        ?: state.remoteProgress?.chapterTitle
-        ?: "第一章 科学边界"
-
-private fun normalizedChapters(state: ReaderUiState): List<ReaderChapter> {
-    if (state.chapters.isNotEmpty()) return state.chapters
-    if (state.book != null || state.errorMessage != null || state.isLoading) return emptyList()
-    return listOf(
-        ReaderChapter(index = 0, title = "第一章 科学边界", href = "sample-0", content = ""),
-        ReaderChapter(index = 1, title = "第二章 倒计时", href = "sample-1", content = ""),
-        ReaderChapter(index = 2, title = "第三章 射手和农场主", href = "sample-2", content = ""),
-        ReaderChapter(index = 3, title = "第四章 三体游戏", href = "sample-3", content = ""),
-        ReaderChapter(index = 4, title = "第五章 逃逸速度", href = "sample-4", content = ""),
-        ReaderChapter(index = 5, title = "第六章 智子", href = "sample-5", content = ""),
-        ReaderChapter(index = 6, title = "第七章 太空军舰", href = "sample-6", content = ""),
-        ReaderChapter(index = 7, title = "第八章 古筝行动", href = "sample-7", content = ""),
-        ReaderChapter(index = 8, title = "第九章 远征", href = "sample-8", content = ""),
-        ReaderChapter(index = 9, title = "第十章 乱纪元", href = "sample-9", content = "")
     )
 }
 

@@ -22,6 +22,8 @@ class ServerConfigStore(
     private val secretCipher: SecretCipher = PassthroughSecretCipher
 ) {
 
+    internal val readerFiles get() = java.io.File(context.noBackupFilesDir, "reader-cache")
+
     private object Keys {
         val SERVER_URL = stringPreferencesKey("server_url")
         val JWT_TOKEN = stringPreferencesKey("jwt_token")
@@ -161,10 +163,12 @@ class ServerConfigStore(
         )
     }
 
-    suspend fun clearPendingReadingProgress(bookId: Long, versionId: Long? = null) {
+    suspend fun clearPendingReadingProgress(bookId: Long, versionId: Long? = null, expected: Long? = null) {
         context.serverConfigStore.edit { prefs ->
             val prefix = progressPrefix(bookId, versionId)
-            prefs.remove(longPreferencesKey("${prefix}version_id"))
+            val storedAt = prefs[stringPreferencesKey(prefix + "saved_at")]?.toLongOrNull()
+            if (expected != null && storedAt != null && storedAt != expected) return@edit
+            prefs.remove(longPreferencesKey(prefix + "version_id"))
             prefs.remove(stringPreferencesKey("${prefix}chapter"))
             prefs.remove(stringPreferencesKey("${prefix}title"))
             prefs.remove(intPreferencesKey("${prefix}chapter_percent"))

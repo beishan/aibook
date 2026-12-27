@@ -171,6 +171,41 @@ public class StructuredPublicationService {
                 "contentHash", chapter.contentHash());
     }
 
+    public record SearchHit(Long chapterId, int lineIndex) {}
+
+    public record SearchResult(List<SearchHit> matches, boolean truncated) {}
+
+    @Transactional(readOnly = true)
+    public SearchResult search(BookVersion version, String query) {
+        requireStructured(version);
+        if (query == null || query.isBlank() || query.length() > 512) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入 1 至 512 个字符");
+        }
+        var pattern = java.util.regex.Pattern.compile(query.strip(),
+                java.util.regex.Pattern.LITERAL | java.util.regex.Pattern.CASE_INSENSITIVE
+                        | java.util.regex.Pattern.UNICODE_CASE);
+        List<SearchHit> hits = new ArrayList<>();
+        for (var chapter : chapters(version)) {
+            String text = chapter.contentFormatVersion() == 1
+                    ? contentCodec.plainText(chapter.content()) : chapter.content();
+            // Android 结构化正文只渲染非空段落，同一段内重复命中也只返回一次。
+            int index = 0;
+            var lines = text.lines().iterator();
+            while (lines.hasNext()) {
+                String line = lines.next();
+                if (line.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c))) {
+                    continue;
+                }
+                if (pattern.matcher(line).find()) {
+                    if (hits.size() == 5000) return new SearchResult(hits, true);
+                    hits.add(new SearchHit(chapter.id(), index));
+                }
+                index++;
+            }
+        }
+        return new SearchResult(hits, false);
+    }
+
     private List<ChapterEntry> chapters(BookVersion version) {
         RewriteProject project = rewriteService == null ? null
                 : rewriteService.projectForVersion(version);

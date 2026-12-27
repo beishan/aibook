@@ -80,7 +80,11 @@ class ReadingProgressSyncWorker(context: Context, params: WorkerParameters) : Co
     override suspend fun doWork(): Result {
         val repository = ServiceLocator.get(applicationContext).serverRepository
         if (!repository.isLoggedIn.first()) return Result.success()
-        return runCatching { repository.syncPendingReadingProgress() }
+        return runCatching {
+            val result = repository.syncPendingReadingProgress()
+            check(repository.syncReaderChanges())
+            result
+        }
             .fold(
                 onSuccess = { result -> if (result.failed > 0) Result.retry() else Result.success() },
                 onFailure = { Result.retry() }
