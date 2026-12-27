@@ -4,6 +4,8 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,6 +22,11 @@ import androidx.compose.ui.platform.LocalView
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+
+// Keep the wave front close to a constant speed across the middle of the page.
+private val rippleEasing = CubicBezierEasing(0.25f, 0.16f, 0.75f, 0.88f)
+internal val rippleTurnSpec = tween<Float>(durationMillis = 1100, easing = rippleEasing)
+internal val rippleReleaseSpec = tween<Float>(durationMillis = 700, easing = rippleEasing)
 
 internal data class RippleFrame(
     val x: Float,

@@ -8,6 +8,15 @@ import kotlin.test.assertTrue
 class PageTurnVisualsTest {
 
     @Test
+    fun rippleSpreadsEvenlyAndLeavesTimeToFinishAfterRelease() {
+        assertEquals(1100, rippleTurnSpec.durationMillis)
+        assertEquals(700, rippleReleaseSpec.durationMillis)
+        for (fraction in listOf(0.25f, 0.5f, 0.75f)) {
+            assertEquals(fraction, rippleTurnSpec.easing.transform(fraction), 0.05f)
+        }
+    }
+
+    @Test
     fun rippleStartsUnderFingerAndReversesWithoutChangingOrigin() {
         val start = rippleFrame(1080f, 2200f, 834f, 1600f, 0f)
         assertEquals(834f, start.x)

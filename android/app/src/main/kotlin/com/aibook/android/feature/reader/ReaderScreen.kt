@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,7 +90,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -1095,7 +1095,7 @@ private fun ReaderPagedContent(
             if (nextPage < pages.size) {
                 if (ripple) {
                     touch = null
-                    pagerState.animateScrollToPage(nextPage, animationSpec = tween(550))
+                    pagerState.animateScrollToPage(nextPage, animationSpec = rippleTurnSpec)
                 } else {
                     pagerState.animateScrollToPage(nextPage)
                 }
@@ -1138,7 +1138,9 @@ private fun ReaderPagedContent(
                 if (step == 0) {
                     onMenuTap()
                 } else if (!pagerState.isScrollInProgress && target in pages.indices) {
-                    scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(550)) }
+                    scope.launch {
+                        pagerState.animateScrollToPage(target, animationSpec = rippleTurnSpec)
+                    }
                 }
             }
         }
@@ -1146,6 +1148,14 @@ private fun ReaderPagedContent(
 
     HorizontalPager(
         state = pagerState,
+        flingBehavior = if (ripple) {
+            PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapAnimationSpec = rippleReleaseSpec
+            )
+        } else {
+            PagerDefaults.flingBehavior(state = pagerState)
+        },
         modifier = Modifier
             .fillMaxSize()
             .then(rippleGestures)
