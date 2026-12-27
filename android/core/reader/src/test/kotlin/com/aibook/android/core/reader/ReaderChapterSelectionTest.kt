@@ -5,6 +5,37 @@ import kotlin.test.assertEquals
 
 class ReaderChapterSelectionTest {
 
+    private val catalog = listOf(
+        ReaderChapter(0, "第一章", "structured:a", ""),
+        ReaderChapter(1, "第二章", "structured:b", ""),
+        ReaderChapter(2, "第三章", "structured:c", "")
+    )
+
+    @Test
+    fun restoresPendingChapterByKeyEvenIfIndexChanged() {
+        val selected = ReaderChapterSelection.selectInitialIndex(
+            catalog, "structured:c", preferredIndex = 1, contentPending = true
+        )
+        assertEquals(2, selected)
+    }
+
+    @Test
+    fun restoresPendingChapterByIndexWithoutKey() {
+        val selected = ReaderChapterSelection.selectInitialIndex(
+            catalog, null, preferredIndex = 1, contentPending = true
+        )
+        assertEquals(1, selected)
+    }
+
+    @Test
+    fun restoresUniqueWebTitleButDoesNotGuessBetweenDuplicates() {
+        fun select(chapters: List<ReaderChapter>) = ReaderChapterSelection.selectInitialIndex(
+            chapters, null, preferredIndex = 99, preferredTitle = "第三章", contentPending = true
+        )
+        assertEquals(2, select(catalog))
+        assertEquals(0, select(catalog + ReaderChapter(3, "第三章", "structured:d", "")))
+    }
+
     @Test
     fun selectsFirstReadableChapterWhenNoSavedHref() {
         val chapters = listOf(

@@ -4,19 +4,28 @@ object ReaderChapterSelection {
     fun selectInitialIndex(
         chapters: List<ReaderChapter>,
         preferredHref: String?,
-        preferredIndex: Int? = null
+        preferredIndex: Int? = null,
+        preferredTitle: String? = null,
+        contentPending: Boolean = false
     ): Int {
-        val preferredByIndex = preferredIndex
-            ?.takeIf { it in chapters.indices }
-            ?.takeIf { chapters[it].isReadable() }
-        if (preferredByIndex != null) return preferredByIndex
+        // 分章加载时目录只有元数据，正文为空不能用于判断章节是否可读。
+        fun ReaderChapter.available() = contentPending || isReadable()
 
-        val preferredIndex = preferredHref
-            ?.let { href -> chapters.indexOfFirst { it.href == href && it.isReadable() } }
-            ?.takeIf { it >= 0 }
-        if (preferredIndex != null) return preferredIndex
+        if (!preferredHref.isNullOrBlank()) {
+            val match = chapters.indexOfFirst { it.href == preferredHref && it.available() }
+            if (match >= 0) return match
+        }
+        if (preferredIndex != null && chapters.getOrNull(preferredIndex)?.available() == true) {
+            return preferredIndex
+        }
+        if (!preferredTitle.isNullOrBlank()) {
+            val title = preferredTitle.trim()
+            chapters.indices.singleOrNull {
+                chapters[it].title.trim() == title && chapters[it].available()
+            }?.let { return it }
+        }
 
-        return chapters.indexOfFirst { it.isReadable() }
+        return chapters.indexOfFirst { it.available() }
             .takeIf { it >= 0 }
             ?: 0
     }

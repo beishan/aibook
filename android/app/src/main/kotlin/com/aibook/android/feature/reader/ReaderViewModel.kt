@@ -1163,7 +1163,9 @@ class ReaderViewModel(
         val preferredIndex = ReaderChapterSelection.selectInitialIndex(
             chapters = chapters,
             preferredHref = progress?.chapterHref,
-            preferredIndex = progress?.chapterIndex
+            preferredIndex = progress?.chapterIndex,
+            preferredTitle = progress?.chapterTitle?.ifBlank { null } ?: progress?.chapterHref,
+            contentPending = true
         )
 
         _state.update {
@@ -1356,7 +1358,10 @@ class ReaderViewModel(
         val initialIndex = ReaderChapterSelection.selectInitialIndex(
             chapters = chapters,
             preferredHref = savedProgress?.chapterHref,
-            preferredIndex = savedProgress?.chapterIndex
+            preferredIndex = savedProgress?.chapterIndex,
+            preferredTitle = if (_state.value.isRemote) {
+                savedProgress?.chapterTitle?.ifBlank { null } ?: savedProgress?.chapterHref
+            } else null
         )
         val chapter = chapters.getOrNull(initialIndex)
         val restoredLineIndex = savedProgress
