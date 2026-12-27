@@ -39,7 +39,14 @@ data class ReadingBackdrop(
     val paper: Int? = null,
     val ink: Int? = null,
     // Opaque reference only. A document URI never leaves the Android device.
-    val photoId: String? = null
+    val photoId: String? = null,
+    val touchEnabled: Boolean = true,
+    val touchStrength: Int = 1
 ) {
+    fun withTouchFrom(other: ReadingBackdrop) = copy(
+        touchEnabled = other.touchEnabled,
+        touchStrength = other.touchStrength
+    )
+
     val animated get() = playing && motion != ReadingMotion.STILL && strength > 0
 }

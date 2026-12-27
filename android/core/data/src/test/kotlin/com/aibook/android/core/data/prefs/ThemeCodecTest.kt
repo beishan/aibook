@@ -7,6 +7,34 @@ class ThemeCodecTest {
     private val id = "b".repeat(32)
 
     @Test
+    fun previousBackdropsKeepTheirAppearanceAndUseNaturalFeedback() {
+        val raw = "MOON,FIREFLIES,64,0,true,true,98,,,"
+        assertEquals(ReadingScene.MOON.backdrop(), ThemeCodec.unpack(raw))
+        assertEquals(ReadingScene.MOON.backdrop(), ThemeCodec.unpack(raw + ",invalid,5"))
+    }
+
+    @Test
+    fun feedbackIsIndependentAndRoundTripsWithBooksAndSavedThemes() {
+        for (level in 0..2) {
+            val b = ReadingBackdrop(
+                motion = ReadingMotion.SNOW, photoId = id, touchEnabled = false, touchStrength = level
+            )
+            assertTrue(b.animated)
+            val settings = ReaderSettings(backdrop = b)
+            val options = BookReaderOptions.encode(settings)
+            assertTrue(options.getValue("backdrop").length <= 128)
+            assertEquals(settings, BookReaderOptions.decode(options, emptyList()))
+            val saved = SavedReaderTheme(id, "雪", settings, false, false)
+            val decoded = requireNotNull(ThemeCodec.decode(id, ThemeCodec.encode(saved), emptyList()))
+            assertEquals(b, decoded.applyTo(ReaderSettings()).backdrop)
+            val switched = ReadingScene.AUTUMN.backdrop().withTouchFrom(b)
+            assertFalse(switched.touchEnabled)
+            assertEquals(level, switched.touchStrength)
+            assertEquals(ReadingMotion.LEAVES, switched.motion)
+        }
+    }
+
+    @Test
     fun allPresetsAndMotionsFitBookApiAndRoundTrip() {
         for (scene in ReadingScene.entries) {
             for (motion in ReadingMotion.entries) {

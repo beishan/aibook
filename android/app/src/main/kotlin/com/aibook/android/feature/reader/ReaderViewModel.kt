@@ -1142,7 +1142,7 @@ class ReaderViewModel(
 
     private var appearanceSync: Job? = null
 
-    fun setTheme(theme: ReaderTheme) = setAppearance(theme, ReadingBackdrop())
+    fun setTheme(theme: ReaderTheme) = setAppearance(theme, ReadingBackdrop().withTouchFrom(_state.value.settings.backdrop))
 
     fun setAppearance(theme: ReaderTheme, backdrop: ReadingBackdrop) {
         changeSettings({ copy(theme = theme, backdrop = backdrop) }) {

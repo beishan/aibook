@@ -101,7 +101,7 @@ internal fun ThemeStudio(
                 0 -> ThemeRows(ReadingScene.entries) { scene ->
                     val preview = ReaderSettings(theme = scene.theme, backdrop = scene.backdrop())
                     ThemeTile(scene.label, preview, vm, b.scene == scene, {
-                        vm.setAppearance(scene.theme, scene.backdrop())
+                        vm.setAppearance(scene.theme, scene.backdrop().withTouchFrom(b))
                     })
                 }
                 1 -> PaperSettings(s, vm)
@@ -340,6 +340,22 @@ private fun MotionControls(b: ReadingBackdrop, change: (ReadingBackdrop) -> Unit
         Percentage("动效强度", b.strength) { change(b.copy(strength = it)) }
         Choices("飘动速度", listOf("舒缓", "自然", "轻快"), b.speed) { change(b.copy(speed = it)) }
         Toggle("播放动效", b.playing) { change(b.copy(playing = it)) }
+        Toggle("触摸反馈", b.touchEnabled) { change(b.copy(touchEnabled = it)) }
+        if (b.touchEnabled) {
+            Choices("反馈强度", listOf("轻柔", "自然", "明显"), b.touchStrength) {
+                change(b.copy(touchStrength = it))
+            }
+            val hint = when {
+                !b.animated -> "开启播放并调高动效强度后生效。"
+                b.motion == ReadingMotion.RAIN -> "划过页面，指尖留下一串水纹。"
+                b.motion == ReadingMotion.FOG -> "划开流雾，松手后雾气慢慢合拢。"
+                b.motion == ReadingMotion.LEAVES -> "拖动带起落叶，翻页时叶片随风卷动。"
+                b.motion == ReadingMotion.SNOW -> "指尖附近的雪花会打着旋飘落。"
+                b.motion == ReadingMotion.PETALS -> "沿着手指划过的弧线，花瓣缓缓落下。"
+                else -> "轻停时流萤聚拢，划动时散开。长按正文仍可批注。"
+            }
+            Text(hint, fontSize = 12.sp, color = colors.onSurfaceVariant)
+        }
     }
     if (b.scene != null || b.photoId != null) {
         Percentage("背景浓度", b.opacity) { change(b.copy(opacity = it)) }

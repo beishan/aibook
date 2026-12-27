@@ -49,14 +49,18 @@ internal object ThemeCodec {
         "mergeTxtShortLines", "indentTxtParagraphs"
     )
 
-    fun pack(b: ReadingBackdrop) = listOf(
-        b.scene?.name.orEmpty(), b.motion.name, b.strength, b.speed, b.playing,
-        b.protectText, b.opacity, b.paper ?: "", b.ink ?: "", b.photoId.orEmpty()
-    ).joinToString(",")
+    fun pack(b: ReadingBackdrop): String {
+        val legacy = listOf(
+            b.scene?.name.orEmpty(), b.motion.name, b.strength, b.speed, b.playing,
+            b.protectText, b.opacity, b.paper ?: "", b.ink ?: "", b.photoId.orEmpty()
+        ).joinToString(",")
+        return if (b.touchEnabled && b.touchStrength == 1) legacy
+        else legacy + "," + b.touchEnabled + "," + b.touchStrength
+    }
 
     fun unpack(raw: String?): ReadingBackdrop {
         val p = raw?.split(',') ?: return ReadingBackdrop()
-        if (p.size != 10) return ReadingBackdrop()
+        if (p.size != 10 && p.size != 12) return ReadingBackdrop()
         fun rgb(value: String) = value.toIntOrNull()?.takeIf { it in 0..0xffffff }
         val scene = ReadingScene.entries.find { it.name == p[0] }
         return ReadingBackdrop(
@@ -69,7 +73,9 @@ internal object ThemeCodec {
             opacity = p[6].toIntOrNull()?.coerceIn(0, 100) ?: 83,
             paper = rgb(p[7]),
             ink = rgb(p[8]),
-            photoId = p[9].takeIf { scene == null && token.matches(it) }
+            photoId = p[9].takeIf { scene == null && token.matches(it) },
+            touchEnabled = p.getOrNull(10)?.toBooleanStrictOrNull() ?: true,
+            touchStrength = p.getOrNull(11)?.toIntOrNull()?.takeIf { it in 0..2 } ?: 1
         )
     }
 

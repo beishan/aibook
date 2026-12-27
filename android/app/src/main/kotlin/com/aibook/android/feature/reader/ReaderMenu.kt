@@ -235,7 +235,7 @@ internal fun ReaderMenu(
                         val previous = if (dark) history.lightBackdrop else history.darkBackdrop
                         viewModel.setAppearance(
                             if (dark) history.paper else history.night,
-                            previous ?: settings.backdrop.copy(paper = null, ink = null)
+                            previous?.withTouchFrom(settings.backdrop) ?: settings.backdrop.copy(paper = null, ink = null)
                         )
                     }
                     Action("更多设置", Icons.Default.Tune, active == Panel.SETTINGS) { panel = Panel.SETTINGS }

@@ -302,6 +302,12 @@ private fun ReaderMainPage(
     onAutoPlayingChange: (Boolean) -> Unit
 ) {
     val colors = readingPaper(settings)
+    val backdrop = settings.backdrop
+    val weather = remember(backdrop.motion, backdrop.touchStrength, backdrop.touchEnabled, backdrop.animated) {
+        if (backdrop.animated && backdrop.touchEnabled) {
+            WeatherTouch(backdrop.motion, backdrop.touchStrength)
+        } else null
+    }
     val view = LocalView.current
     val window = (view.context as? Activity)?.window
     val lightStatusBar = colors.background.luminance() > 0.18f
@@ -421,6 +427,9 @@ private fun ReaderMainPage(
                 .statusBarsPadding()
                 .padding(end = menuWidth)
                 .offset(y = if (controlsVisible) 44.dp else 0.dp)
+                .observeWeather(weather?.takeIf {
+                    !controlsVisible && !touchLocked && highlightDraft == null && state.hasReadableContent
+                })
                 .pointerInput(touchLocked, autoPlaying, pagerHandlesTap, state.book?.id) {
                     if (!touchLocked && !pagerHandlesTap) {
                         detectTapGestures {
@@ -443,6 +452,7 @@ private fun ReaderMainPage(
                     textAlign = TextAlign.Center
                 )
                 state.hasReadableContent -> ReaderTextContent(
+                    weather = weather,
                     pagePaper = { PagePaper(settings, viewModel) },
                     layouts = layouts,
                     state = state,
@@ -477,7 +487,7 @@ private fun ReaderMainPage(
             }
         }
         if (state.hasReadableContent) {
-            ReaderWeather(settings, Modifier.fillMaxSize().statusBarsPadding().padding(end = menuWidth))
+            ReaderWeather(settings, weather, Modifier.fillMaxSize().statusBarsPadding().padding(end = menuWidth))
         }
         highlightDraft?.let { draft ->
             var note by remember(draft) { mutableStateOf("") }
@@ -766,6 +776,7 @@ private fun ReaderSearchBar(
 
 @Composable
 private fun ReaderTextContent(
+    weather: WeatherTouch?,
     pagePaper: @Composable () -> Unit,
     menuWidth: androidx.compose.ui.unit.Dp,
     layouts: MutableMap<String, TextLayoutResult>,
@@ -794,6 +805,7 @@ private fun ReaderTextContent(
 
     if (settings.pageTurnMode.usesPagedReading()) {
         ReaderPagedContent(
+            weather = weather,
             pagePaper = pagePaper,
             menuWidth = menuWidth,
             state = state,
@@ -960,6 +972,7 @@ private fun ReaderTextContent(
 
 @Composable
 private fun ReaderPagedContent(
+    weather: WeatherTouch?,
     pagePaper: @Composable () -> Unit,
     menuWidth: androidx.compose.ui.unit.Dp,
     state: ReaderUiState,
@@ -1029,6 +1042,24 @@ private fun ReaderPagedContent(
             return@BoxWithConstraints
         }
         val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
+        // Read actual pager motion, including animated taps, without interpreting taps ourselves.
+        if (weather != null) {
+            LaunchedEffect(pagerState, weather) {
+                var sent = false
+                snapshotFlow {
+                    if (pagerState.isScrollInProgress) {
+                        pagerState.currentPage - pagerState.settledPage + pagerState.currentPageOffsetFraction
+                    } else null
+                }.collect { distance ->
+                    if (distance == null) {
+                        sent = false
+                    } else if (!sent && kotlin.math.abs(distance) > 0.18f) {
+                        weather.pageWind(if (distance > 0f) -1 else 1)
+                        sent = true
+                    }
+                }
+            }
+        }
         val ripple = if (settings.pageTurnMode == PageTurnMode.RIPPLE) currentRippleOptions() else null
         val mist = if (settings.pageTurnMode == PageTurnMode.MIST) currentMistOptions() else null
         val ink = if (settings.pageTurnMode == PageTurnMode.INK) currentInkOptions() else null
