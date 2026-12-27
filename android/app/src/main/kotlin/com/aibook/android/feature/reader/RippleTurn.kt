@@ -26,10 +26,12 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 // Keep the wave front close to a constant speed across the middle of the page.
-private val rippleEasing = CubicBezierEasing(0.25f, 0.16f, 0.75f, 0.88f)
-internal class RippleTiming(options: RippleOptions) {
-    val turn = tween<Float>(durationMillis = options.turnMillis, easing = rippleEasing)
-    val release = tween<Float>(durationMillis = options.releaseMillis, easing = rippleEasing)
+private val pageEffectEasing = CubicBezierEasing(0.25f, 0.16f, 0.75f, 0.88f)
+internal class PageEffectTiming(turnMillis: Int, releaseMillis: Int) {
+    constructor(options: RippleOptions) : this(options.turnMillis, options.releaseMillis)
+
+    val turn = tween<Float>(durationMillis = turnMillis, easing = pageEffectEasing)
+    val release = tween<Float>(durationMillis = releaseMillis, easing = pageEffectEasing)
 }
 
 internal data class RippleFrame(

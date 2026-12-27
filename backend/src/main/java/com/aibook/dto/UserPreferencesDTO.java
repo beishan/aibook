@@ -18,6 +18,10 @@ public class UserPreferencesDTO {
     private String naturalThemeColor;
     private String macos26ThemeColor;
     private Map<String, ThemeBackgroundDTO> themeBackgrounds;
+    private Integer androidMistDensity;
+    private Integer androidMistSpeed;
+    private Integer androidMistLayers;
+    private Integer androidMistDrift;
     private Integer androidRippleCount;
     private Integer androidRippleSpeed;
     private String androidPageTurnMode;
@@ -120,6 +124,38 @@ public class UserPreferencesDTO {
 
     public void setThemeBackgrounds(Map<String, ThemeBackgroundDTO> themeBackgrounds) {
         this.themeBackgrounds = themeBackgrounds;
+    }
+
+    public Integer getAndroidMistDensity() {
+        return androidMistDensity;
+    }
+
+    public void setAndroidMistDensity(Integer value) {
+        androidMistDensity = value;
+    }
+
+    public Integer getAndroidMistSpeed() {
+        return androidMistSpeed;
+    }
+
+    public void setAndroidMistSpeed(Integer value) {
+        androidMistSpeed = value;
+    }
+
+    public Integer getAndroidMistLayers() {
+        return androidMistLayers;
+    }
+
+    public void setAndroidMistLayers(Integer value) {
+        androidMistLayers = value;
+    }
+
+    public Integer getAndroidMistDrift() {
+        return androidMistDrift;
+    }
+
+    public void setAndroidMistDrift(Integer value) {
+        androidMistDrift = value;
     }
 
     public Integer getAndroidRippleCount() {
@@ -466,6 +502,26 @@ public class UserPreferencesDTO {
 
         public UserPreferencesDTOBuilder theme(String theme) {
             value.setTheme(theme);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidMistDensity(Integer setting) {
+            value.setAndroidMistDensity(setting);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidMistSpeed(Integer setting) {
+            value.setAndroidMistSpeed(setting);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidMistLayers(Integer setting) {
+            value.setAndroidMistLayers(setting);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidMistDrift(Integer setting) {
+            value.setAndroidMistDrift(setting);
             return this;
         }
 

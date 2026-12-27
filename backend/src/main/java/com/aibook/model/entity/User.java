@@ -203,6 +203,38 @@ public class User implements UserDetails {
         preference().setThemeBackgroundSettings(value);
     }
 
+    public Integer getAndroidMistDensity() {
+        return preference().getAndroidMistDensity();
+    }
+
+    public void setAndroidMistDensity(Integer value) {
+        preference().setAndroidMistDensity(value);
+    }
+
+    public Integer getAndroidMistSpeed() {
+        return preference().getAndroidMistSpeed();
+    }
+
+    public void setAndroidMistSpeed(Integer value) {
+        preference().setAndroidMistSpeed(value);
+    }
+
+    public Integer getAndroidMistLayers() {
+        return preference().getAndroidMistLayers();
+    }
+
+    public void setAndroidMistLayers(Integer value) {
+        preference().setAndroidMistLayers(value);
+    }
+
+    public Integer getAndroidMistDrift() {
+        return preference().getAndroidMistDrift();
+    }
+
+    public void setAndroidMistDrift(Integer value) {
+        preference().setAndroidMistDrift(value);
+    }
+
     public Integer getAndroidRippleCount() {
         return preference().getAndroidRippleCount();
     }

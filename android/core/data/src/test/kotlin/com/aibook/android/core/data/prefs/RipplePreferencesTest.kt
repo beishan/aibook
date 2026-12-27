@@ -18,8 +18,8 @@ class RipplePreferencesTest {
         val file = Files.createTempDirectory("ripple-options").resolve("test.preferences_pb").toFile()
         val data = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
         val guest = MutableStateFlow<String?>(null)
-        RipplePreferences(data, guest, null).update(count = 9, speedPercent = 75)
-        assertEquals(RippleOptions(9, 75), RipplePreferences(data, guest, null).options.first())
+        PageEffectPreferences(data, guest, null).update(count = 9, speedPercent = 75)
+        assertEquals(RippleOptions(9, 75), PageEffectPreferences(data, guest, null).options.first())
     }
 
     @Test
@@ -33,16 +33,22 @@ class RipplePreferencesTest {
             }
         }
         val account = MutableStateFlow<String?>(null)
-        val preferences = RipplePreferences(data, account, null)
+        val preferences = PageEffectPreferences(data, account, null)
         assertEquals(RippleOptions(7, 100), preferences.options.first())
         preferences.update(count = 3)
         account.value = "reader-a"
         preferences.update(speedPercent = 50)
         preferences.update(count = 10)
+        preferences.update(mistDensity = 70, mistSpeed = 75, mistDrift = 3)
+        preferences.update(mistLayers = 5)
+        assertEquals(MistOptions(70, 75, 5, 3), preferences.mistOptions.first())
         account.value = "reader-b"
+        assertEquals(MistOptions(), preferences.mistOptions.first())
         assertEquals(RippleOptions(), preferences.options.first())
         account.value = "reader-a"
-        assertEquals(RippleOptions(10, 50), RipplePreferences(data, account, null).options.first())
+        assertEquals(MistOptions(70, 75, 5, 3), preferences.mistOptions.first())
+        assertFailsWith<IllegalArgumentException> { preferences.update(mistLayers = 0) }
+        assertEquals(RippleOptions(10, 50), PageEffectPreferences(data, account, null).options.first())
         account.value = null
         assertEquals(RippleOptions(3, 100), preferences.options.first())
         assertFailsWith<IllegalArgumentException> { preferences.update(count = 11) }

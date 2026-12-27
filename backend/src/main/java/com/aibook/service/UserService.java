@@ -179,6 +179,29 @@ public class UserService implements UserDetailsService {
             requireAllowed("主题", request.getTheme(), WEB_THEMES);
             user.setWebTheme(request.getTheme());
         }
+        if (request.getAndroidMistDensity() != null) {
+            int density = request.getAndroidMistDensity();
+            requireRange("云雾浓度", density, 10, 100);
+            if (density % 5 != 0) {
+                throw new IllegalArgumentException("云雾浓度应为 5 的倍数");
+            }
+            user.setAndroidMistDensity(density);
+        }
+        if (request.getAndroidMistSpeed() != null) {
+            int speed = request.getAndroidMistSpeed();
+            if (!Set.of(50, 75, 100, 125, 150).contains(speed)) {
+                throw new IllegalArgumentException("不支持的云雾速度");
+            }
+            user.setAndroidMistSpeed(speed);
+        }
+        if (request.getAndroidMistLayers() != null) {
+            requireRange("云雾层数", request.getAndroidMistLayers(), 1, 5);
+            user.setAndroidMistLayers(request.getAndroidMistLayers());
+        }
+        if (request.getAndroidMistDrift() != null) {
+            requireRange("云雾飘动强度", request.getAndroidMistDrift(), 1, 3);
+            user.setAndroidMistDrift(request.getAndroidMistDrift());
+        }
         if (request.getAndroidRippleCount() != null) {
             requireRange("涟漪圈数", request.getAndroidRippleCount(), 3, 10);
             user.setAndroidRippleCount(request.getAndroidRippleCount());
@@ -194,7 +217,7 @@ public class UserService implements UserDetailsService {
             requireAllowed(
                     "安卓翻页方式",
                     request.getAndroidPageTurnMode(),
-                    Set.of("SIMULATION", "SLIDE", "COVER", "PAN", "VERTICAL", "RIPPLE"));
+                    Set.of("SIMULATION", "SLIDE", "COVER", "PAN", "VERTICAL", "RIPPLE", "MIST"));
             user.setAndroidPageTurnMode(request.getAndroidPageTurnMode());
         }
         if (request.getAndroidCloudViewMode() != null) {
@@ -426,6 +449,10 @@ public class UserService implements UserDetailsService {
                 .macos26ThemeColor(defaultIfBlank(
                         user.getMacos26ThemeColor(), DEFAULT_MACOS26_THEME_COLOR))
                 .themeBackgrounds(readThemeBackgrounds(user.getThemeBackgroundSettings()))
+                .androidMistDensity(user.getAndroidMistDensity())
+                .androidMistSpeed(user.getAndroidMistSpeed())
+                .androidMistLayers(user.getAndroidMistLayers())
+                .androidMistDrift(user.getAndroidMistDrift())
                 .androidRippleCount(user.getAndroidRippleCount())
                 .androidRippleSpeed(user.getAndroidRippleSpeed())
                 .androidPageTurnMode(user.getAndroidPageTurnMode())

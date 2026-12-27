@@ -464,6 +464,39 @@ class UserServiceTest {
     }
 
     @Test
+    void persistsMistAndKeepsRippleSettingsIndependent() {
+        UserRepository repository = mock(UserRepository.class);
+        User reader = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(reader));
+        when(repository.save(reader)).thenReturn(reader);
+        UserService service = new UserService(repository);
+        service.updatePreferences("reader", UserPreferencesDTO.builder()
+                .androidPageTurnMode("MIST")
+                .androidMistDensity(55)
+                .androidMistLayers(3)
+                .androidMistSpeed(75)
+                .androidMistDrift(2)
+                .build());
+        service.updatePreferences("reader", UserPreferencesDTO.builder()
+                .androidMistLayers(5).androidRippleSpeed(150).build());
+        UserPreferencesDTO saved = service.getPreferences("reader");
+        assertEquals("MIST", saved.getAndroidPageTurnMode());
+        assertEquals(55, saved.getAndroidMistDensity());
+        assertEquals(5, saved.getAndroidMistLayers());
+        assertEquals(75, saved.getAndroidMistSpeed());
+        assertEquals(2, saved.getAndroidMistDrift());
+        assertEquals(150, saved.getAndroidRippleSpeed());
+        for (UserPreferencesDTO invalid : new UserPreferencesDTO[] {
+                UserPreferencesDTO.builder().androidMistDensity(53).build(),
+                UserPreferencesDTO.builder().androidMistLayers(6).build(),
+                UserPreferencesDTO.builder().androidMistSpeed(0).build(),
+                UserPreferencesDTO.builder().androidMistDrift(4).build()
+        }) {
+            assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader", invalid));
+        }
+    }
+
+    @Test
     void updatesRippleSettingsSeparatelyAndRejectsInvalidValues() {
         UserRepository repository = mock(UserRepository.class);
         User reader = User.builder().username("reader").build();

@@ -32,7 +32,7 @@ internal fun PageTurnSelector(selected: PageTurnMode, onSelect: (PageTurnMode) -
             scroll.animateScrollTo(target.coerceAtLeast(0))
         }
         SlidingSegmentedControl(
-            options = listOf("仿真", "滑动", "覆盖", "平移", "上下", "涟漪"),
+            options = listOf("仿真", "滑动", "覆盖", "平移", "上下", "涟漪", "云雾"),
             selectedIndex = selected.ordinal,
             onSelected = { onSelect(modes[it]) },
             modifier = Modifier
@@ -57,5 +57,7 @@ internal fun PageTurnSelector(selected: PageTurnMode, onSelect: (PageTurnMode) -
     }
     if (selected == PageTurnMode.RIPPLE) {
         RippleControls()
+    } else if (selected == PageTurnMode.MIST) {
+        MistControls()
     }
 }

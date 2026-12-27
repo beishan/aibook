@@ -196,7 +196,8 @@ enum class PageTurnMode {
     COVER,
     PAN,
     VERTICAL,
-    RIPPLE
+    RIPPLE,
+    MIST
 }
 
 fun PageTurnMode.usesPagedReading(): Boolean = this != PageTurnMode.VERTICAL

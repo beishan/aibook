@@ -1075,9 +1075,16 @@ private fun ReaderPagedContent(
             }
         }
         val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
-        val ripple = settings.pageTurnMode == PageTurnMode.RIPPLE
-        val options = if (ripple) currentRippleOptions() else null
-        val timing = remember(options?.speedPercent) { options?.let(::RippleTiming) }
+        val ripple = if (settings.pageTurnMode == PageTurnMode.RIPPLE) currentRippleOptions() else null
+        val mist = if (settings.pageTurnMode == PageTurnMode.MIST) currentMistOptions() else null
+        val timing = remember(ripple?.speedPercent, mist?.speedPercent) {
+            when {
+                ripple != null -> PageEffectTiming(ripple)
+                mist != null -> PageEffectTiming(mist.turnMillis, mist.releaseMillis)
+                else -> null
+            }
+        }
+        val layered = timing != null
         val scope = rememberCoroutineScope()
         var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
         val layoutKey = listOf(width, height, gapPx, bodyStyle, titleStyle, density)
@@ -1118,7 +1125,7 @@ private fun ReaderPagedContent(
         }
 
         LaunchedEffect(
-            ripple,
+            layered,
             pagerState,
             pages,
             restoredInitialPage,
@@ -1129,7 +1136,7 @@ private fun ReaderPagedContent(
                 // 使用布局实际显示的页键，避免窗口前插后旧页码被当作前几章。
                 pagerState.layoutInfo.visiblePagesInfo
                     .firstOrNull {
-                        it.index == (if (ripple) pagerState.settledPage else pagerState.currentPage)
+                        it.index == (if (layered) pagerState.settledPage else pagerState.currentPage)
                     }?.key
             }.distinctUntilChanged().collect { pageKey ->
                 if (!restoredInitialPage || appliedNavigationId != state.chapterWindowNavigation?.requestId) {
@@ -1155,9 +1162,9 @@ private fun ReaderPagedContent(
                 delay(ReaderAutoPlayPolicy.pageDelayMillis(settings.autoPageIntervalSeconds))
                 val nextPage = pagerState.currentPage + 1
                 if (nextPage < pages.size) {
-                    if (ripple) {
+                    if (layered) {
                         touch = null
-                        pagerState.animateScrollToPage(nextPage, animationSpec = requireNotNull(timing).turn)
+                        pagerState.animateScrollToPage(nextPage, animationSpec = timing.turn)
                     } else {
                         pagerState.animateScrollToPage(nextPage)
                     }
@@ -1183,7 +1190,7 @@ private fun ReaderPagedContent(
             return@BoxWithConstraints
         }
 
-        val rippleGestures = if (ripple && !touchLocked && !autoPlaying) {
+        val effectGestures = if (layered && !touchLocked && !autoPlaying) {
             Modifier.pointerInput(pagerState) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1201,7 +1208,7 @@ private fun ReaderPagedContent(
                         onMenuTap()
                     } else if (!pagerState.isScrollInProgress && target in pages.indices) {
                         scope.launch {
-                            pagerState.animateScrollToPage(target, animationSpec = requireNotNull(timing).turn)
+                            pagerState.animateScrollToPage(target, animationSpec = timing.turn)
                         }
                     }
                 }
@@ -1210,17 +1217,17 @@ private fun ReaderPagedContent(
 
         HorizontalPager(
             state = pagerState,
-            flingBehavior = if (ripple) {
+            flingBehavior = if (layered) {
                 PagerDefaults.flingBehavior(
                     state = pagerState,
-                    snapAnimationSpec = requireNotNull(timing).release
+                    snapAnimationSpec = timing.release
                 )
             } else {
                 PagerDefaults.flingBehavior(state = pagerState)
             },
             modifier = Modifier
                 .fillMaxSize()
-                .then(rippleGestures)
+                .then(effectGestures)
                 .pointerInput(autoPlaying) {
                     if (autoPlaying) {
                         awaitEachGesture {
@@ -1292,7 +1299,7 @@ private fun ReaderPagedContent(
                 }
             }
 
-            if (ripple) {
+            if (layered) {
                 // Keep both pages in one stationary layer even when currentPage switches halfway.
                 val anchor = pagerState.settledPage
                 if (pageIndex != anchor) return@HorizontalPager
@@ -1305,12 +1312,19 @@ private fun ReaderPagedContent(
                     val width = constraints.maxWidth.toFloat()
                     val height = constraints.maxHeight.toFloat()
                     val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
-                    val frame = rippleFrame(width, height, origin.x, origin.y, turn, requireNotNull(options).count)
                     val active = next != null && turn != 0f
-                    val base = if (active) rippleLayer(frame, false) else Modifier
+                    val frame = if (active && ripple != null) {
+                        rippleFrame(width, height, origin.x, origin.y, turn, ripple.count)
+                    } else null
+                    val base = if (frame != null) rippleLayer(frame, false) else Modifier
                     PageBody(page, base.fillMaxSize().background(paper))
                     if (active) {
-                        PageBody(next, rippleLayer(frame, true).fillMaxSize().background(paper))
+                        val incoming = when {
+                            mist != null -> mistLayer(width, height, origin, turn, paper, mist)
+                            frame != null -> rippleLayer(frame, true)
+                            else -> Modifier
+                        }
+                        PageBody(next, incoming.fillMaxSize().background(paper))
                     }
                 }
                 return@HorizontalPager

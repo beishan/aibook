@@ -61,6 +61,10 @@ data class ShelfPinChange(val keys: List<String>, val pinned: Boolean)
 data class CloudViewPreference(
     val androidCloudViewMode: String? = null,
     val androidPageTurnMode: String? = null,
+    val androidMistDensity: Int? = null,
+    val androidMistSpeed: Int? = null,
+    val androidMistLayers: Int? = null,
+    val androidMistDrift: Int? = null,
     val androidRippleCount: Int? = null,
     val androidRippleSpeed: Int? = null
 )

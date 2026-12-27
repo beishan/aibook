@@ -61,6 +61,18 @@ public class UserPreference {
     @Column(name = "theme_background_settings", columnDefinition = "TEXT")
     private String themeBackgroundSettings;
 
+    @Column(name = "android_mist_density")
+    private Integer androidMistDensity;
+
+    @Column(name = "android_mist_speed")
+    private Integer androidMistSpeed;
+
+    @Column(name = "android_mist_layers")
+    private Integer androidMistLayers;
+
+    @Column(name = "android_mist_drift")
+    private Integer androidMistDrift;
+
     @Column(name = "android_ripple_count")
     private Integer androidRippleCount;
 

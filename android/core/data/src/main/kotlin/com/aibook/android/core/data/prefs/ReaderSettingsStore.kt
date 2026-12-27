@@ -188,7 +188,7 @@ class ReaderSettingsStore(
         }.distinctUntilChanged()
     } ?: flowOf(null)
 
-    val ripplePreferences = RipplePreferences(dataStore, account, server)
+    val pageEffectPreferences = PageEffectPreferences(dataStore, account, server)
 
     private fun modeKey(id: String?) =
         if (id == null) Keys.PAGE_TURN_MODE else stringPreferencesKey("page_turn_mode_$id")

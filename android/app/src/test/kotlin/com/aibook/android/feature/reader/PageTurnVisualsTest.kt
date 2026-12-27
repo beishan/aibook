@@ -10,7 +10,7 @@ class PageTurnVisualsTest {
 
     @Test
     fun rippleSpreadsEvenlyAndLeavesTimeToFinishAfterRelease() {
-        val timing = RippleTiming(RippleOptions())
+        val timing = PageEffectTiming(RippleOptions())
         assertEquals(1100, timing.turn.durationMillis)
         assertEquals(700, timing.release.durationMillis)
         for (fraction in listOf(0.25f, 0.5f, 0.75f)) {
@@ -34,7 +34,7 @@ class PageTurnVisualsTest {
 
     @Test
     fun speedControlsBothTurnAndRelease() {
-        val timings = RippleOptions.speeds.map { RippleTiming(RippleOptions(speedPercent = it)) }
+        val timings = RippleOptions.speeds.map { PageEffectTiming(RippleOptions(speedPercent = it)) }
         assertEquals(2200, timings.first().turn.durationMillis)
         assertTrue(timings.zipWithNext().all { (a, b) ->
             a.turn.durationMillis > b.turn.durationMillis &&
