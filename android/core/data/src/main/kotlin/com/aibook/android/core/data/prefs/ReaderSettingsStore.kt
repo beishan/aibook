@@ -1,6 +1,7 @@
 package com.aibook.android.core.data.prefs
 
 import android.content.Context
+import com.aibook.android.core.model.ReaderLayout
 import com.aibook.android.core.model.ReaderSettings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -139,9 +140,21 @@ class ReaderSettingsStore(
         }
     }
 
+    // Local book keys use IDs. Reserve a stable, account-scoped key for layout defaults.
+    private val layoutKey = "local-readerLayoutDefaults"
+    val layout: Flow<ReaderLayout> get() = bookSettings(layoutKey).map { it?.layout ?: ReaderLayout() }
+
+    suspend fun setLayout(layout: ReaderLayout) {
+        saveOptions(layoutKey, BookReaderOptions.layoutOptions(layout))
+        syncBookSettings(layoutKey)
+    }
+
     suspend fun saveBookSettings(key: String, settings: ReaderSettings?) {
+        saveOptions(key, settings?.let(BookReaderOptions::encode).orEmpty())
+    }
+
+    private suspend fun saveOptions(key: String, options: Map<String, String>) {
         val id = account.first()
-        val options = settings?.let(BookReaderOptions::encode).orEmpty()
         dataStore.edit { prefs ->
             prefs[bookKey(id, key)] = options.map { it.key + "=" + it.value }.toSet()
             if (id != null) prefs[dirtyKey(id, key)] = true

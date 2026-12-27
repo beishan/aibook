@@ -21,11 +21,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aibook.android.core.data.prefs.InkOptions
 import com.aibook.android.core.data.prefs.InkSetting
 import com.aibook.android.core.data.prefs.MistOptions
-import com.aibook.android.core.data.prefs.RippleOptions
 import com.aibook.android.core.data.prefs.PageEffectPreferences
+import com.aibook.android.core.data.prefs.RippleOptions
 import com.aibook.android.di.ServiceLocator
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 private fun rememberPageEffectPreferences(): PageEffectPreferences {
@@ -143,7 +143,7 @@ private fun EffectSlider(
         Text(title, Modifier.weight(1f))
         Text(label, color = MaterialTheme.colorScheme.primary)
     }
-    Slider(
+    ReadingSlider(
         value = draft.toFloat(),
         onValueChange = { draft = it.roundToInt() },
         onValueChangeFinished = { if (draft != value) onCommit(draft) },

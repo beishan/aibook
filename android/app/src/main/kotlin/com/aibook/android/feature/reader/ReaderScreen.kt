@@ -1,15 +1,20 @@
 package com.aibook.android.feature.reader
 
 import android.app.Activity
-import android.graphics.Typeface
 import android.content.res.Configuration
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,55 +25,42 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
-import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.filled.FormatAlignJustify
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Checkroom
-import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -78,10 +70,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,105 +78,88 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.Modifier
-import com.aibook.android.core.reader.ReaderAnchor
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.text.TextLayoutResult
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.withLock
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
-import com.aibook.android.core.reader.ReaderProgressCalculator
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextIndent
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.em
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
 import com.aibook.android.core.model.AccentColor
 import com.aibook.android.core.model.AppThemeMode
-import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.core.model.BookFormat
+import com.aibook.android.core.model.ContentsSummary
 import com.aibook.android.core.model.PageTurnMode
 import com.aibook.android.core.model.ParagraphSpacing
-import com.aibook.android.core.model.ReaderContentsStyle
 import com.aibook.android.core.model.ReaderAutoScrollSpeed
-import com.aibook.android.core.model.ReaderFontCatalog
+import com.aibook.android.core.model.ReaderContentsStyle
 import com.aibook.android.core.model.ReaderFontType
 import com.aibook.android.core.model.ReaderImportedFont
 import com.aibook.android.core.model.ReaderSettings
 import com.aibook.android.core.model.ReaderTheme
-import com.aibook.android.core.model.ReaderOrientationMode
 import com.aibook.android.core.model.TextAlignment
 import com.aibook.android.core.model.usesPagedReading
-import com.aibook.android.feature.settings.SettingsViewModel
-import com.aibook.android.core.reader.ReaderChapter
+import com.aibook.android.core.reader.ReaderAnchor
 import com.aibook.android.core.reader.ReaderBookmark
+import com.aibook.android.core.reader.ReaderChapter
 import com.aibook.android.core.reader.ReaderHighlight
+import com.aibook.android.feature.settings.SettingsViewModel
 import com.aibook.android.ui.design.BookCover
 import com.aibook.android.ui.design.DesignTokens
+import com.aibook.android.ui.design.SlidingSegmentedControl
 import com.aibook.android.ui.design.WarmProgress
-import coil3.compose.AsyncImage
+import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.zIndex
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-
-private enum class ReaderPanel {
-    None,
-    Contents,
-    Bookmarks,
-    Highlights,
-    Settings,
-    Theme
-}
 
 private data class ReaderVisiblePosition(
     val chapterIndex: Int,
@@ -216,7 +187,7 @@ fun ReaderScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = state.settings
-    var panel by remember { mutableStateOf(ReaderPanel.None) }
+    var controlsVisible by rememberSaveable(bookId, isRemote) { mutableStateOf(false) }
     var touchLocked by remember(bookId, isRemote) { mutableStateOf(false) }
     var autoPlaying by remember(bookId, isRemote) { mutableStateOf(false) }
     // 提升 scrollState 到此处，避免打开目录/设置后返回时丢失滚动位置
@@ -244,10 +215,6 @@ fun ReaderScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(panel) {
-        if (panel != ReaderPanel.None) autoPlaying = false
-    }
-
     LaunchedEffect(bookId, isRemote, requestedVersionId) {
         if (isRemote) {
             val remoteId = bookId.toLongOrNull() ?: 0L
@@ -266,98 +233,30 @@ fun ReaderScreen(
         onDispose { viewModel.saveProgress() }
     }
 
-    BackHandler {
-        when (panel) {
-            ReaderPanel.None -> viewModel.saveProgressThen(onBack)
-            else -> panel = ReaderPanel.None
-        }
-    }
+    BackHandler { viewModel.saveProgressThen(onBack) }
 
     Box(Modifier.fillMaxSize()) {
-        when (panel) {
-            ReaderPanel.Contents -> ReaderContentsPage(
-                state = state,
-                onBack = { panel = ReaderPanel.None },
-                onOpenBookmarks = { panel = ReaderPanel.Bookmarks },
-                onChapterClick = {
-                    viewModel.selectChapter(it)
-                    panel = ReaderPanel.None
+        ReaderMainPage(
+            state = state,
+            settings = settings,
+            scrollState = scrollState,
+            viewModel = viewModel,
+            controlsVisible = controlsVisible,
+            onControlsChange = { controlsVisible = it },
+            onLockTouch = { touchLocked = true },
+            versionLabel = versionLabel,
+            onChooseVersion = onChooseVersion?.let { choose ->
+                {
+                    autoPlaying = false
+                    viewModel.saveProgressThen(choose)
                 }
-            )
-            ReaderPanel.Bookmarks -> ReaderBookmarksPage(
-                bookmarks = state.bookmarks,
-                onBack = { panel = ReaderPanel.Contents },
-                onBookmarkClick = {
-                    viewModel.openBookmark(it)
-                    panel = ReaderPanel.None
-                },
-                onDelete = viewModel::removeBookmark
-            )
-            ReaderPanel.Highlights -> ReaderHighlightsPage(
-                highlights = state.highlights,
-                onBack = { panel = ReaderPanel.None },
-                onDelete = viewModel::removeHighlight
-            )
-            ReaderPanel.Settings -> ReadingSettingsPage(
-                state = state,
-                viewModel = viewModel,
-                autoPlaying = autoPlaying,
-                onStartAutoPlay = {
-                    autoPlaying = true
-                    panel = ReaderPanel.None
-                },
-                onLockTouch = {
-                    touchLocked = true
-                    panel = ReaderPanel.None
-                },
-                onBack = {
-                    panel = ReaderPanel.None
-                }
-            )
-            ReaderPanel.Theme -> ReaderThemePage(
-                settings = settings,
-                onBack = { panel = ReaderPanel.None },
-                onThemeChange = viewModel::setTheme
-            )
-            ReaderPanel.None -> ReaderMainPage(
-                state = state,
-                settings = settings,
-                scrollState = scrollState,
-                onBack = { viewModel.saveProgressThen(onBack) },
-                versionLabel = versionLabel,
-                onChooseVersion = onChooseVersion?.let { choose ->
-                    {
-                        autoPlaying = false
-                        viewModel.saveProgressThen(choose)
-                    }
-                },
-                onOpenContents = {
-                    viewModel.saveProgress()
-                    panel = ReaderPanel.Contents
-                },
-                onOpenSettings = { panel = ReaderPanel.Settings },
-                onOpenTheme = { panel = ReaderPanel.Theme },
-                onProgressChange = viewModel::updateScrollProgress,
-                onLoadNextChapter = viewModel::appendNextChapter,
-                onLoadPreviousChapter = viewModel::prependPreviousChapter,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onAddHighlight = viewModel::addHighlight,
-                onOpenHighlights = { panel = ReaderPanel.Highlights },
-                search = viewModel::search,
-                onOpenSearchMatch = viewModel::openSearchMatch,
-                onToggleQuickTheme = {
-                    viewModel.setTheme(if (settings.theme == ReaderTheme.DARK) ReaderTheme.LIGHT else ReaderTheme.DARK)
-                },
-                onSelectChapter = viewModel::selectChapter,
-                onReadingPositionChanged = viewModel::updateReadingPosition,
-                touchLocked = touchLocked,
-                autoPlaying = autoPlaying,
-                onUnlockTouch = { touchLocked = false },
-                onAutoPlayingChange = { autoPlaying = it }
-            )
-        }
-        if (panel == ReaderPanel.None && state.returnPositions.isNotEmpty() && !touchLocked) {
+            },
+            touchLocked = touchLocked,
+            autoPlaying = autoPlaying,
+            onUnlockTouch = { touchLocked = false },
+            onAutoPlayingChange = { autoPlaying = it }
+        )
+        if (!controlsVisible && state.returnPositions.isNotEmpty() && !touchLocked) {
             TextButton(
                 onClick = viewModel::returnToReadingPosition,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 96.dp)
@@ -391,24 +290,12 @@ private fun ReaderMainPage(
     state: ReaderUiState,
     settings: ReaderSettings,
     scrollState: androidx.compose.foundation.lazy.LazyListState,
-    onBack: () -> Unit,
+    viewModel: ReaderViewModel,
+    controlsVisible: Boolean,
+    onControlsChange: (Boolean) -> Unit,
+    onLockTouch: () -> Unit,
     versionLabel: String?,
     onChooseVersion: (() -> Unit)?,
-    onOpenContents: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenTheme: () -> Unit,
-    onProgressChange: (Float) -> Unit,
-    onLoadNextChapter: () -> Unit,
-    onLoadPreviousChapter: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onAddHighlight: (ReaderChapter, Int, String, String?, Long) -> Unit,
-    onOpenHighlights: () -> Unit,
-    search: suspend (String) -> List<ReaderSearchMatch>,
-    onOpenSearchMatch: (ReaderSearchMatch) -> Unit,
-    onToggleQuickTheme: () -> Unit,
-    onSelectChapter: (Int) -> Unit,
-    onReadingPositionChanged: (Int, Int, Int, Int, Boolean, Int) -> Unit,
     touchLocked: Boolean,
     autoPlaying: Boolean,
     onUnlockTouch: () -> Unit,
@@ -426,10 +313,27 @@ private fun ReaderMainPage(
             if (previous != null) controller.isAppearanceLightStatusBars = previous
         }
     }
+    val history = rememberMenuHistory(state)
+    val config = LocalConfiguration.current
     val pagerHandlesTap = settings.pageTurnMode.usesEffectGestures() &&
         state.hasReadableContent && !state.isLoading && !autoPlaying
-    var controlsVisible by remember(state.book?.id) { mutableStateOf(false) }
     var searchVisible by remember(state.book?.id) { mutableStateOf(false) }
+    val docked = controlsVisible && !searchVisible && config.screenWidthDp >= 680 &&
+        config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val menuWidth = if (docked) minOf(400.dp, config.screenWidthDp.dp * 0.49f) else 0.dp
+    val latestControlsVisible by rememberUpdatedState(controlsVisible)
+    val latestAutoPlaying by rememberUpdatedState(autoPlaying)
+    fun toggleControls() {
+        if (latestAutoPlaying) {
+            onAutoPlayingChange(false)
+        } else {
+            searchVisible = false
+            onControlsChange(!latestControlsVisible)
+        }
+    }
+    BackHandler(enabled = controlsVisible) {
+        if (searchVisible) searchVisible = false else onControlsChange(false)
+    }
     var searchQuery by remember(state.book?.id) { mutableStateOf("") }
     var searchMatchIndex by remember(state.book?.id) { mutableStateOf(-1) }
     var highlightDraft by remember { mutableStateOf<HighlightDraft?>(null) }
@@ -442,15 +346,15 @@ private fun ReaderMainPage(
         if (searching) {
             delay(450)
             try {
-                searchMatches = search(searchQuery.trim())
+                searchMatches = viewModel.search(searchQuery.trim())
             } finally {
                 searching = false
             }
         }
     }
 
-    val layouts = remember { mutableStateMapOf<String, TextLayoutResult>() }
-    var restoredInitialPosition by remember(state.book?.id, state.remoteBookId) { mutableStateOf(false) }
+    val layouts = remember(settings.pageTurnMode) { mutableStateMapOf<String, TextLayoutResult>() }
+    var restoredInitialPosition by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode) { mutableStateOf(false) }
 
     var appliedChapterNavigationId by remember(state.book?.id, state.remoteBookId) {
         mutableStateOf(state.chapterWindowNavigation?.requestId)
@@ -511,11 +415,12 @@ private fun ReaderMainPage(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .padding(end = menuWidth)
+                .offset(y = if (controlsVisible) 44.dp else 0.dp)
                 .pointerInput(touchLocked, autoPlaying, pagerHandlesTap, state.book?.id) {
                     if (!touchLocked && !pagerHandlesTap) {
                         detectTapGestures {
-                            if (autoPlaying) onAutoPlayingChange(false)
-                            else controlsVisible = !controlsVisible
+                            toggleControls()
                         }
                     }
                 }
@@ -537,6 +442,7 @@ private fun ReaderMainPage(
                     layouts = layouts,
                     state = state,
                     settings = settings,
+                    menuWidth = menuWidth,
                     scrollState = scrollState,
                     positionReady = ReaderChapterWindow.isPositionReady(
                         restoredInitialPosition,
@@ -544,9 +450,9 @@ private fun ReaderMainPage(
                         state.chapterWindowNavigation?.requestId
                     ),
                     foreground = colors.foreground,
-                    onLoadNextChapter = onLoadNextChapter,
-                    onLoadPreviousChapter = onLoadPreviousChapter,
-                    onReadingPositionChanged = onReadingPositionChanged,
+                    onLoadNextChapter = viewModel::appendNextChapter,
+                    onLoadPreviousChapter = viewModel::prependPreviousChapter,
+                    onReadingPositionChanged = viewModel::updateReadingPosition,
                     touchLocked = touchLocked,
                     autoPlaying = autoPlaying,
                     onAutoPlayStopped = { onAutoPlayingChange(false) },
@@ -555,8 +461,7 @@ private fun ReaderMainPage(
                         highlightDraft = HighlightDraft(chapter, lineIndex, text)
                     },
                     onParagraphTap = {
-                        if (autoPlaying) onAutoPlayingChange(false)
-                        else controlsVisible = !controlsVisible
+                        toggleControls()
                     }
                 )
                 else -> Text(
@@ -583,7 +488,7 @@ private fun ReaderMainPage(
                         OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("批注（可选）") })
                     }
                 },
-                confirmButton = { TextButton(onClick = { onAddHighlight(draft.chapter, draft.lineIndex, draft.text, note.ifBlank { null }, color); highlightDraft = null }) { Text("保存") } },
+                confirmButton = { TextButton(onClick = { viewModel.addHighlight(draft.chapter, draft.lineIndex, draft.text, note.ifBlank { null }, color); highlightDraft = null }) { Text("保存") } },
                 dismissButton = { TextButton(onClick = { highlightDraft = null }) { Text("取消") } }
             )
         }
@@ -591,6 +496,7 @@ private fun ReaderMainPage(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .padding(end = menuWidth)
                     .background(colors.background)
                     .statusBarsPadding()
                     .fillMaxWidth()
@@ -602,18 +508,17 @@ private fun ReaderMainPage(
                     chapterTitle = state.currentChapterTitle,
                     colors = colors,
                     isBookmarked = state.isCurrentPositionBookmarked,
-                    onBack = onBack,
+                    isFavorite = state.remoteFavorite ?: state.book?.favorite ?: false,
+                    onToggleFavorite = viewModel::toggleFavorite,
                     onOpenSearch = {
                         onAutoPlayingChange(false)
                         searchVisible = true
                     },
-                    onToggleBookmark = onToggleBookmark,
-                    onOpenHighlights = {
-                        onAutoPlayingChange(false)
-                        onOpenHighlights()
-                    }
+                    onToggleBookmark = viewModel::toggleBookmark
                 )
-                if (searchVisible) {
+            }
+            if (searchVisible) {
+                Box(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()) {
                     ReaderSearchBar(
                         query = searchQuery,
                         searching = searching,
@@ -630,7 +535,7 @@ private fun ReaderMainPage(
                                 count = searchMatches.size,
                                 forward = false
                             )
-                            searchMatches.getOrNull(searchMatchIndex)?.let(onOpenSearchMatch)
+                            searchMatches.getOrNull(searchMatchIndex)?.let(viewModel::openSearchMatch)
                         },
                         onNext = {
                             searchMatchIndex = ReaderSearchCatalog.nextIndex(
@@ -638,40 +543,25 @@ private fun ReaderMainPage(
                                 count = searchMatches.size,
                                 forward = true
                             )
-                            searchMatches.getOrNull(searchMatchIndex)?.let(onOpenSearchMatch)
+                            searchMatches.getOrNull(searchMatchIndex)?.let(viewModel::openSearchMatch)
                         },
                         onClose = { searchVisible = false }
                     )
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-            ) {
-                ReaderBottomBar(
-                    progress = state.scrollProgress,
-                    currentChapterIndex = state.currentChapterIndex,
-                    totalChapters = state.chapters.size,
-                    colors = colors,
-                    onProgressChange = {
-                        onAutoPlayingChange(false)
-                        onProgressChange(it)
+            } else {
+                ReaderMenu(
+                    history = history,
+                    state = state,
+                    viewModel = viewModel,
+                    docked = docked,
+                    modifier = if (docked) {
+                        Modifier.align(Alignment.CenterEnd).width(menuWidth).fillMaxHeight().statusBarsPadding()
+                    } else {
+                        Modifier.align(Alignment.BottomCenter)
                     },
-                    onOpenContents = onOpenContents,
-                    onOpenSettings = onOpenSettings,
-                    onOpenTheme = onOpenTheme,
-                    isFavorite = state.remoteFavorite ?: state.book?.favorite ?: false,
-                    onToggleFavorite = onToggleFavorite,
-                    quickThemeLabel = if (settings.theme == ReaderTheme.DARK) "亮色" else "暗色",
-                    onToggleQuickTheme = {
-                        onAutoPlayingChange(false)
-                        onToggleQuickTheme()
-                    },
-                    onSelectChapter = {
-                        onAutoPlayingChange(false)
-                        onSelectChapter(it)
-                    }
+                    onDismiss = { onControlsChange(false) },
+                    onStart = { onAutoPlayingChange(true) },
+                    onLock = onLockTouch
                 )
             }
         }
@@ -766,10 +656,10 @@ private fun ReaderTopBar(
     chapterTitle: String,
     colors: ReaderPalette,
     isBookmarked: Boolean,
-    onBack: () -> Unit,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onOpenSearch: () -> Unit,
-    onToggleBookmark: () -> Unit,
-    onOpenHighlights: () -> Unit
+    onToggleBookmark: () -> Unit
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Row(
@@ -779,9 +669,6 @@ private fun ReaderTopBar(
             .padding(horizontal = 8.dp, vertical = if (isLandscape) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.foreground)
-        }
         Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
             Text(title, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -801,15 +688,19 @@ private fun ReaderTopBar(
         IconButton(onClick = onOpenSearch) {
             Icon(Icons.Default.Search, contentDescription = "搜索书内内容", tint = colors.foreground)
         }
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                tint = if (isFavorite) DesignTokens.Accent else colors.foreground
+            )
+        }
         IconButton(onClick = onToggleBookmark) {
             Icon(
                 if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                 contentDescription = if (isBookmarked) "取消书签" else "添加书签",
                 tint = if (isBookmarked) DesignTokens.Accent else colors.foreground
             )
-        }
-        IconButton(onClick = onOpenHighlights) {
-            Icon(Icons.Default.MoreVert, contentDescription = "全部笔记", tint = colors.foreground)
         }
     }
 }
@@ -839,7 +730,14 @@ private fun ReaderSearchBar(
             onValueChange = onQueryChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
-            placeholder = { Text("搜索书内内容") }
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.foreground,
+                unfocusedTextColor = colors.foreground,
+                focusedBorderColor = colors.muted,
+                unfocusedBorderColor = colors.divider,
+                cursorColor = colors.foreground
+            ),
+            placeholder = { Text("搜索书内内容", color = colors.muted) }
         )
         Text(
             text = if (searching) "搜索中" else if (query.isBlank()) "" else "${if (matchIndex !in 0 until matchCount) 0 else matchIndex + 1}/$matchCount",
@@ -860,6 +758,7 @@ private fun ReaderSearchBar(
 
 @Composable
 private fun ReaderTextContent(
+    menuWidth: androidx.compose.ui.unit.Dp,
     layouts: MutableMap<String, TextLayoutResult>,
     state: ReaderUiState,
     settings: ReaderSettings,
@@ -886,6 +785,7 @@ private fun ReaderTextContent(
 
     if (settings.pageTurnMode.usesPagedReading()) {
         ReaderPagedContent(
+            menuWidth = menuWidth,
             state = state,
             settings = settings,
             foreground = foreground,
@@ -986,12 +886,8 @@ private fun ReaderTextContent(
     }
 
     val configuration = LocalConfiguration.current
-    val horizontalPadding = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        ((configuration.screenWidthDp - 760) / 2).coerceAtLeast(16).dp
-    } else {
-        16.dp
-    }
-    val verticalPadding = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 24.dp else 48.dp
+    val horizontalPadding = readerHorizontalPadding(configuration, settings, menuWidth)
+    val verticalPadding = readerVerticalPadding(configuration, settings)
 
     LazyColumn(
         state = scrollState,
@@ -1011,14 +907,7 @@ private fun ReaderTextContent(
     ) {
         chapterParagraphs.forEach { (chapter, paragraphs) ->
             item(key = "title_${chapter.index}") {
-                Text(
-                    text = chapter.title,
-                    color = foreground,
-                    fontSize = 34.sp,
-                    lineHeight = 44.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = fontFamily
-                )
+                ChapterHeading(chapter.title, headingStyle(fontFamily), foreground, headingHeight(configuration))
             }
             chapter.imageUri?.let { imageUri ->
                 item(key = "image_${chapter.index}") {
@@ -1049,7 +938,7 @@ private fun ReaderTextContent(
                     fontSize = (19 * settings.fontScale).sp,
                     lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
                     fontFamily = fontFamily,
-                    letterSpacing = 0.sp,
+                    letterSpacing = settings.layout.tracking.sp,
                     style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT || state.remoteFormat == "txt")
                 )
             }
@@ -1059,6 +948,7 @@ private fun ReaderTextContent(
 
 @Composable
 private fun ReaderPagedContent(
+    menuWidth: androidx.compose.ui.unit.Dp,
     state: ReaderUiState,
     settings: ReaderSettings,
     foreground: Color,
@@ -1076,37 +966,35 @@ private fun ReaderPagedContent(
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val measurementLock = remember(measurer) { kotlinx.coroutines.sync.Mutex() }
     val configuration = LocalConfiguration.current
-    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val horizontalPadding = if (landscape) {
-        ((configuration.screenWidthDp - 760) / 2).coerceAtLeast(16).dp
-    } else 16.dp
-    val verticalPadding = if (landscape) 24.dp else 48.dp
+    val horizontalPadding = readerHorizontalPadding(configuration, settings, menuWidth)
+    val verticalPadding = readerVerticalPadding(configuration, settings)
     val gap = paragraphGap(settings.paragraphSpacing)
-    val titleStyle = androidx.compose.material3.LocalTextStyle.current.copy(
-        fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, fontFamily = fontFamily
-    )
+    val titleStyle = headingStyle(fontFamily)
+    val headingMinimum = headingHeight(configuration)
     val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
     val bodyStyle = readerBodyStyle(settings, isTxt).copy(
         fontSize = (19 * settings.fontScale).sp,
         lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
         fontFamily = fontFamily,
-        letterSpacing = 0.sp
+        letterSpacing = settings.layout.tracking.sp
     )
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val width = constraints.maxWidth - with(density) { horizontalPadding.roundToPx() } * 2
         val height = constraints.maxHeight - with(density) { verticalPadding.roundToPx() } * 2
+        val headingPx = with(density) { headingMinimum.roundToPx() }
         val gapPx = with(density) { gap.roundToPx() }
         val bounds = Constraints(maxWidth = width.coerceAtLeast(1))
         val pages = chapterParagraphs.flatMap { (chapter, paragraphs) ->
-            androidx.compose.runtime.key(chapter.index, bodyStyle, titleStyle, bounds, height, gapPx, measurer) {
+            androidx.compose.runtime.key(chapter.index, bodyStyle, titleStyle, bounds, height, headingPx, gapPx, measurer) {
                 val measured by produceState<List<ReaderPageContent>>(emptyList(), chapter, paragraphs) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         measurementLock.withLock {
                             val job = currentCoroutineContext()
                             paginateChapter(
                                 chapter.index, chapter.title, chapter.imageUri, paragraphs, height, gapPx,
-                                measurer.measure(chapter.title, titleStyle, constraints = bounds).size.height
+                                measurer.measure(headingText(chapter.title), titleStyle, constraints = bounds)
+                                    .size.height.coerceAtLeast(headingPx)
                             ) { text ->
                                 job.ensureActive()
                                 val layout = measurer.measure(text, bodyStyle, constraints = bounds)
@@ -1351,14 +1239,7 @@ private fun ReaderPagedContent(
                     verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
                 ) {
                     if (page.title != null) {
-                        Text(
-                            text = page.title,
-                            color = foreground,
-                            fontSize = 34.sp,
-                            lineHeight = 44.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = fontFamily
-                        )
+                        ChapterHeading(page.title, titleStyle, foreground, headingMinimum)
                     }
                     if (page.imageUri != null) {
                         ReaderChapterImage(
@@ -1524,137 +1405,8 @@ private fun ReaderChapterImage(
 }
 
 @Composable
-private fun ReaderBottomBar(
-    progress: Float,
-    currentChapterIndex: Int,
-    totalChapters: Int,
-    colors: ReaderPalette,
-    onProgressChange: (Float) -> Unit,
-    onOpenContents: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenTheme: () -> Unit,
-    isFavorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {},
-    quickThemeLabel: String,
-    onToggleQuickTheme: () -> Unit,
-    onSelectChapter: (Int) -> Unit = {}
-) {
-    val navigationColor = colors.foreground
-    val actionColor = colors.foreground.copy(alpha = 0.82f)
-    val disabledColor = colors.muted.copy(alpha = 0.55f)
-    val sliderTrackColor = colors.divider
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.background)
-            .padding(horizontal = 28.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-//        HorizontalDivider(color = divider)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "上一章",
-                color = if (currentChapterIndex > 0) navigationColor else disabledColor,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = currentChapterIndex > 0
-                ) {
-                    onSelectChapter(currentChapterIndex - 1)
-                }
-            )
-            Slider(
-                value = progress.coerceIn(0f, 1f),
-                onValueChange = onProgressChange,
-                onValueChangeFinished = {
-                    if (totalChapters > 0) {
-                        onSelectChapter(ReaderProgressCalculator.chapterAt(progress, totalChapters))
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 18.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = DesignTokens.Accent,
-                    activeTrackColor = DesignTokens.Accent,
-                    inactiveTrackColor = sliderTrackColor,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent
-                )
-            )
-            Text(
-                "下一章",
-                color = if (currentChapterIndex < totalChapters - 1) navigationColor else disabledColor,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = currentChapterIndex < totalChapters - 1
-                ) {
-                    onSelectChapter(currentChapterIndex + 1)
-                }
-            )
-        }
-//        Text(
-//            text = "${(progress * 100).toInt()}%",
-//            modifier = Modifier.fillMaxWidth(),
-//            textAlign = TextAlign.Center,
-//            color = DesignTokens.Accent,
-//            style = MaterialTheme.typography.titleMedium
-//        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            ReaderAction(Icons.AutoMirrored.Filled.FormatListBulleted, "目录", actionColor, onOpenContents)
-            ReaderAction(
-                icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                label = "收藏",
-                color = if (isFavorite) DesignTokens.Accent else actionColor,
-                onClick = onToggleFavorite
-            )
-            ReaderAction(Icons.Default.Settings, "设置", actionColor, onOpenSettings)
-            ReaderAction(Icons.Default.Checkroom, "主题", actionColor, onOpenTheme)
-            ReaderAction(
-                icon = if (quickThemeLabel == "亮色") Icons.Default.LightMode else Icons.Default.DarkMode,
-                label = quickThemeLabel,
-                color = actionColor,
-                onClick = onToggleQuickTheme
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReaderAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    color: Color,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(28.dp))
-        Text(label, color = color, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-private fun ReaderContentsPage(
+internal fun ReaderContentsPage(
     state: ReaderUiState,
-    onBack: () -> Unit,
-    onOpenBookmarks: () -> Unit,
     onChapterClick: (Int) -> Unit
 ) {
     val chapters = state.chapters
@@ -1673,65 +1425,17 @@ private fun ReaderContentsPage(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 25.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .offset(x = (-18).dp)
-                    .size(36.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.foreground)
-            }
-            Text(
-                "目录",
-                modifier = Modifier
-                    .weight(2f)
-                    .offset(x = (-6).dp),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.foreground,
-                maxLines = 1,
-                softWrap = false
-            )
-            IconButton(
-                onClick = { searchVisible = true },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    Icons.Default.Search,
-                    contentDescription = "搜索章节",
-                    tint = colors.foreground
-                )
-            }
-            Text("共 ${chapters.size} 章", color = colors.muted)
-            Text(
-                "当前章节",
-                color = DesignTokens.Accent,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onChapterClick(state.currentChapterIndex) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenBookmarks)
-                    .padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = colors.foreground)
-                Text("书签 ${state.bookmarks.size}", color = colors.foreground)
+    Column(Modifier.fillMaxSize()) {
+        if (!searchVisible) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("共 ${chapters.size} 章", color = colors.muted, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onChapterClick(state.currentChapterIndex) }) {
+                    Text("当前章节")
+                }
+                IconButton(onClick = { searchVisible = true }) {
+                    Icon(Icons.Default.Search, contentDescription = "搜索章节")
+                }
             }
         }
         if (searchVisible) {
@@ -1760,49 +1464,9 @@ private fun ReaderContentsPage(
         if (query.isNotBlank()) {
             Text("找到 ${visibleChapters.size} 章", color = colors.muted, style = MaterialTheme.typography.labelMedium)
         }
-//        Row(
-//            modifier = Modifier.fillMaxWidth(),
-//            horizontalArrangement = Arrangement.spacedBy(22.dp)
-//        ) {
-//            BookCover(title = state.book?.title ?: "三体", width = 98.dp, height = 138.dp)
-//            Column(
-//                modifier = Modifier
-//                    .height(138.dp)
-//                    .padding(top = 12.dp),
-//                verticalArrangement = Arrangement.SpaceBetween
-//            ) {
-//                Column {
-//                    Text(state.book?.title ?: "三体", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
-//                    Text("刘慈欣 〉", color = DesignTokens.SoftText, style = MaterialTheme.typography.titleMedium)
-//                    Text(
-//                        "全集",
-//                        color = DesignTokens.Accent,
-//                        modifier = Modifier
-//                            .padding(top = 10.dp)
-//                            .background(DesignTokens.Accent.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-//                            .padding(horizontal = 12.dp, vertical = 6.dp)
-//                    )
-//                }
-//            }
-//        }
-        if (state.settings.showContentsProgress) {
+        if (state.settings.showContentsProgress && !searchVisible) {
             ContentsProgressCard(state)
         }
-//        Row(
-//            modifier = Modifier.fillMaxWidth(),
-//            horizontalArrangement = Arrangement.SpaceBetween,
-//            verticalAlignment = Alignment.CenterVertically
-//        ) {
-////            Text(
-////                state.book?.title ?: "无书名",
-////                style = MaterialTheme.typography.titleLarge,
-////                fontWeight = FontWeight.Bold,
-////                maxLines = 1,
-////                overflow = TextOverflow.Ellipsis,
-////                modifier = Modifier.weight(1f)
-////            )
-//            Text("共 ${chapters.size} 章", color = DesignTokens.SoftText)
-//        }
         when (state.settings.contentsStyle) {
             ReaderContentsStyle.CLASSIC -> ClassicContentsList(
                 chapters = visibleChapters,
@@ -1836,7 +1500,7 @@ private fun ClassicContentsList(
 
     LazyColumn(
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         contentPadding = PaddingValues(bottom = 20.dp)
     ) {
         if (chapters.isEmpty()) {
@@ -2077,27 +1741,20 @@ private fun ContentsLoadedFooter(hasChapters: Boolean, colors: ReaderPalette) {
 }
 
 @Composable
-private fun ReaderHighlightsPage(
+internal fun ReaderHighlightsPage(
     highlights: List<ReaderHighlight>,
-    onBack: () -> Unit,
+    onOpen: (ReaderHighlight) -> Unit,
     onDelete: (ReaderHighlight) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-            Text("全部笔记", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            Text("${highlights.size} 条", color = DesignTokens.SoftText)
-        }
+    Column(Modifier.fillMaxSize()) {
+        Text("全部笔记 · ${highlights.size} 条", modifier = Modifier.padding(vertical = 8.dp))
         if (highlights.isEmpty()) {
             Text("还没有高亮或批注", color = DesignTokens.SoftText, modifier = Modifier.fillMaxWidth().padding(top = 42.dp), textAlign = TextAlign.Center)
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(highlights, key = { _, highlight -> highlight.id }) { _, highlight ->
                     Card(colors = CardDefaults.cardColors(containerColor = Color(highlight.color).copy(alpha = 0.25f))) {
-                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Top) {
+                        Row(Modifier.fillMaxWidth().clickable { onOpen(highlight) }.padding(16.dp), verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(highlight.excerpt, fontWeight = FontWeight.Bold)
                                 highlight.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = DesignTokens.SoftText) }
@@ -2112,32 +1769,13 @@ private fun ReaderHighlightsPage(
 }
 
 @Composable
-private fun ReaderBookmarksPage(
+internal fun ReaderBookmarksPage(
     bookmarks: List<ReaderBookmark>,
-    onBack: () -> Unit,
     onBookmarkClick: (ReaderBookmark) -> Unit,
     onDelete: (ReaderBookmark) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
-            }
-            Text(
-                text = "书签",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text("${bookmarks.size} 条", color = DesignTokens.SoftText)
-        }
-
+    Column(Modifier.fillMaxSize()) {
+        Text("书签 · ${bookmarks.size} 条", modifier = Modifier.padding(vertical = 8.dp))
         if (bookmarks.isEmpty()) {
             Column(
                 modifier = Modifier
@@ -2153,7 +1791,7 @@ private fun ReaderBookmarksPage(
                     modifier = Modifier.size(44.dp)
                 )
                 Text("还没有书签", fontWeight = FontWeight.Bold)
-                Text("阅读时打开底部工具栏，点击“书签”即可添加", color = DesignTokens.SoftText)
+                Text("点击阅读页顶部的书签图标即可添加", color = DesignTokens.SoftText)
             }
         } else {
             LazyColumn(
@@ -2165,7 +1803,7 @@ private fun ReaderBookmarksPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onBookmarkClick(bookmark) },
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F4F0)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Row(
@@ -2200,39 +1838,17 @@ private fun ReaderBookmarksPage(
 
 @Composable
 private fun ContentsProgressCard(state: ReaderUiState) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(18.dp)),
-        colors = CardDefaults.cardColors(containerColor = DesignTokens.WarmCard),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("继续阅读", color = DesignTokens.Accent, fontWeight = FontWeight.Bold)
-                Text(state.currentChapterTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("本章进度 ${(state.chapterPercent * 100).toInt()}% · 已读 ${readingDurationLabel(state.book?.readingDurationSeconds ?: state.remoteDuration)}", color = DesignTokens.SoftText)
-                WarmProgress(state.chapterPercent, Modifier.fillMaxWidth())
-            }
-            Spacer(
-                Modifier
-                    .width(1.dp)
-                    .height(112.dp)
-                    .background(DesignTokens.Hairline)
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("全书进度", color = DesignTokens.SoftText)
-                Text("${(state.scrollProgress * 100).toInt()}%", style = MaterialTheme.typography.displaySmall)
-                Text("已读 ${state.currentChapterIndex + 1} / 共 ${state.chapters.size} 章", color = DesignTokens.SoftText)
-                WarmProgress(state.scrollProgress, Modifier.fillMaxWidth())
-            }
-        }
+    val chapter = "第 ${state.currentChapterIndex + 1} / ${state.chapters.size} 章"
+    val progress = "本章 ${(state.chapterPercent * 100).toInt()}% · 全书 ${(state.scrollProgress * 100).toInt()}%"
+    val duration = "已读 ${readingDurationLabel(state.book?.readingDurationSeconds ?: state.remoteDuration)}"
+    val summary = when (state.settings.layout.summary) {
+        ContentsSummary.CHAPTER -> chapter
+        ContentsSummary.PROGRESS -> progress
+        ContentsSummary.DURATION -> duration
+        ContentsSummary.ALL -> listOf(chapter, progress, duration).joinToString(" · ")
     }
+    Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    WarmProgress(state.chapterPercent, Modifier.fillMaxWidth().padding(vertical = 8.dp))
 }
 
 @Composable
@@ -2245,207 +1861,52 @@ private fun ChapterRow(
     colors: ReaderPalette,
     onClick: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     val tint = when {
         locked -> colors.muted
-        selected -> DesignTokens.Accent
+        selected -> scheme.primary
         else -> colors.foreground
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) DesignTokens.Accent.copy(alpha = 0.08f) else colors.background
-        ),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) DesignTokens.Accent.copy(alpha = 0.18f) else colors.divider),
-        shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) scheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (locked) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            } else if (selected) {
-                Icon(Icons.Default.Speed, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            }
-            Text(
-                text = title.ifBlank { "第${index + 1}章" },
-                modifier = Modifier.weight(1f),
-                color = tint,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(progressText, color = tint.copy(alpha = 0.75f))
-            if (!locked) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = tint.copy(alpha = 0.55f))
-            }
-        }
+        if (locked) Icon(Icons.Default.Lock, null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(
+            title.ifBlank { "第${index + 1}章" },
+            modifier = Modifier.weight(1f),
+            color = tint,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(progressText, fontSize = 12.sp, color = tint.copy(alpha = 0.8f))
     }
 }
 
-private enum class ReadingSettingsSection { TYPOGRAPHY, OPERATIONS }
+private fun headingHeight(config: Configuration) =
+    if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) 84.dp else 144.dp
 
-@Composable
-private fun ReadingSettingsPage(
-    state: ReaderUiState,
-    viewModel: ReaderViewModel,
-    autoPlaying: Boolean,
-    onStartAutoPlay: () -> Unit,
-    onLockTouch: () -> Unit,
-    onBack: () -> Unit
-) {
-    val settings = state.settings
-    var section by remember { mutableStateOf(ReadingSettingsSection.TYPOGRAPHY) }
-    var showFontDialog by remember { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val fontImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            viewModel.importFonts(uris)
-            showFontDialog = false
-        }
-    }
+private fun readerHorizontalPadding(
+    config: Configuration,
+    settings: ReaderSettings,
+    menuWidth: androidx.compose.ui.unit.Dp
+): androidx.compose.ui.unit.Dp {
+    val base = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        ((config.screenWidthDp - menuWidth.value.toInt() - 760) / 2).coerceAtLeast(16)
+    } else 16
+    return (base + listOf(-8, 0, 16)[settings.layout.horizontal]).dp
+}
 
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(DesignTokens.AppBackground)
-            .padding(horizontal = if (isLandscape) 28.dp else 20.dp, vertical = if (isLandscape) 12.dp else 24.dp)
-    ) {
-        SettingsPageHeader(
-            "阅读设置",
-            trailingText = "重置",
-            trailingIcon = Icons.Default.Refresh,
-            onBack = onBack,
-            onTrailingClick = { viewModel.resetSettings() }
-        )
-        SegmentedSetting(
-            title = "设置分类",
-            options = listOf("排版", "操作"),
-            selected = section.ordinal,
-            onSelect = { section = ReadingSettingsSection.entries[it] }
-        )
-        if (section == ReadingSettingsSection.TYPOGRAPHY) {
-            ReaderTypographyPreview(state, isLandscape)
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (isLandscape) 2 else 1),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (section == ReadingSettingsSection.TYPOGRAPHY) {
-                item {
-                    SettingsCard(title = "主题") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            readerThemeOptions().forEach { option ->
-                                ThemeDot(option.label, option.color, settings.theme == option.theme) {
-                                    viewModel.setTheme(option.theme)
-                                }
-                            }
-                        }
-                    }
-                }
-                item { SettingLineCard("字体", "${ReaderFontCatalog.selectedLabel(settings)} 〉") { showFontDialog = true } }
-                item {
-                    SliderCard(
-                        "字号",
-                        "A-",
-                        "A+",
-                        (18f * settings.fontScale).toInt().toString(),
-                        settings.fontScale.coerceIn(10f / 18f, 30f / 18f),
-                        10f / 18f..30f / 18f,
-                        viewModel::setFontScale
-                    )
-                }
-                item {
-                    SegmentedSetting(
-                        "行距",
-                        listOf("极紧", "紧凑", "适中", "宽松"),
-                        lineHeightToIndex(settings.lineHeight)
-                    ) { index ->
-                        viewModel.setLineHeight(indexToLineHeight(index))
-                    }
-                }
-                item { SegmentedSetting("段距", listOf("无", "小", "大"), settings.paragraphSpacing.ordinal) { viewModel.setParagraphSpacing(ParagraphSpacing.entries[it]) } }
-                item { IconSegmentedSetting(settings.textAlignment, viewModel::setTextAlignment) }
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                        Text("翻页方式", fontWeight = FontWeight.Bold)
-                        PageTurnSelector(settings.pageTurnMode, viewModel::setPageTurnMode)
-                    }
-                }
-                item { SegmentedSetting("目录样式", listOf("经典", "分卷"), settings.contentsStyle.ordinal) { viewModel.setContentsStyle(ReaderContentsStyle.entries[it]) } }
-                item {
-                    SwitchSetting(
-                        "显示目录阅读进度",
-                        "在目录顶部显示阅读章节、进度与时长",
-                        settings.showContentsProgress,
-                        viewModel::setShowContentsProgress
-                    )
-                }
-                if (state.book?.format == BookFormat.TXT || state.remoteFormat == "txt") {
-                    item { SwitchSetting("压缩 TXT 空行", "连续空白行最多保留一行", settings.compressTxtBlankLines, viewModel::setCompressTxtBlankLines) }
-                    item { SwitchSetting("智能合并短行", "合并同段内被硬换行拆开的短句", settings.mergeTxtShortLines, viewModel::setMergeTxtShortLines) }
-                    item { SwitchSetting("首行缩进", "正文段落首行缩进两个汉字", settings.indentTxtParagraphs, viewModel::setIndentTxtParagraphs) }
-                }
-                item { ScopeToggle(state.isBookSpecific, viewModel::setBookSpecific) }
-            } else {
-                item { SwitchSetting("跟随系统亮度", "关闭后使用阅读器独立亮度", settings.autoBrightness, viewModel::setAutoBrightness) }
-                if (!settings.autoBrightness) {
-                    item {
-                        SliderCard("阅读亮度", "暗", "亮", "${(settings.brightness * 100).toInt()}%", settings.brightness, 0.1f..1f, viewModel::setBrightness)
-                    }
-                }
-                item { SwitchSetting("屏幕常亮", "阅读时屏幕保持常亮状态", settings.screenAlwaysOn, viewModel::setScreenAlwaysOn) }
-                item {
-                    SegmentedSetting("屏幕方向", listOf("跟随系统", "竖屏", "横屏"), settings.orientationMode.ordinal) {
-                        viewModel.setOrientationMode(ReaderOrientationMode.entries[it])
-                    }
-                }
-                if (settings.pageTurnMode.usesPagedReading()) {
-                    item {
-                        SliderCard("自动翻页", "3秒", "30秒", "${settings.autoPageIntervalSeconds} 秒/页", settings.autoPageIntervalSeconds.toFloat(), 3f..30f) {
-                            viewModel.setAutoPageIntervalSeconds(it.toInt())
-                        }
-                    }
-                } else {
-                    item {
-                        SegmentedSetting("滚动速度", listOf("慢", "中", "快"), settings.autoScrollSpeed.ordinal) {
-                            viewModel.setAutoScrollSpeed(ReaderAutoScrollSpeed.entries[it])
-                        }
-                    }
-                }
-                item {
-                    SettingLineCard("自动阅读", if (autoPlaying) "正在运行 〉" else "开始 〉", onClick = onStartAutoPlay)
-                }
-                item { SettingLineCard("锁定触摸", "立即锁定 〉", onClick = onLockTouch) }
-                item {
-                    Text("自动阅读时将临时保持屏幕常亮；打开其他面板或进入后台会自动暂停。", color = DesignTokens.SoftText, modifier = Modifier.padding(8.dp))
-                }
-            }
-        }
-    }
-
-    if (showFontDialog) {
-        FontSelectionDialog(
-            settings = settings,
-            importedFonts = state.importedFonts,
-            onSelect = { viewModel.setFontType(it); showFontDialog = false },
-            onSelectImported = { viewModel.selectImportedFont(it); showFontDialog = false },
-            onImport = { fontImportLauncher.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream")) },
-            onDismiss = { showFontDialog = false }
-        )
-    }
+private fun readerVerticalPadding(config: Configuration, settings: ReaderSettings): androidx.compose.ui.unit.Dp {
+    val base = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) 24 else 48
+    return (base + listOf(-12, 0, 16)[settings.layout.vertical]).dp
 }
 
 @Composable
@@ -2457,80 +1918,14 @@ private fun readerBodyStyle(settings: ReaderSettings, isTxt: Boolean) =
             TextAlignment.RIGHT -> TextAlign.Right
             TextAlignment.JUSTIFY -> TextAlign.Justify
         },
-        textIndent = TextIndent(firstLine = if (isTxt && settings.indentTxtParagraphs) 2.em else 0.em)
-    )
-
-@Composable
-private fun ReaderTypographyPreview(state: ReaderUiState, isLandscape: Boolean) {
-    val settings = state.settings
-    val palette = readerColors(settings.theme)
-    val fontFamily = rememberReaderFontFamily(settings)
-    val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
-    val sample = remember(state.loadedChapters, state.currentChapterIndex) {
-        state.loadedChapters.firstOrNull { it.index == state.currentChapterIndex }
-            ?.content?.take(1200)?.takeIf { it.isNotBlank() }
-            ?: "午后的阳光落在书页上，窗外的树影轻轻摇动。翻开一本书，让阅读回到舒适的节奏。\n\n每一段文字都有自己的呼吸。调整字号、行距和段距，找到适合自己的排版。"
-    }
-    val paragraphs = remember(sample, isTxt, settings.compressTxtBlankLines, settings.mergeTxtShortLines) {
-        TxtParagraphNormalizer.normalize(sample, isTxt && settings.compressTxtBlankLines).let {
-            if (isTxt && settings.mergeTxtShortLines) TxtParagraphNormalizer.mergeHardWrappedLines(it) else it
-        }
-    }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)) {
-        Text("实时排版预览 · 可上下滚动", color = DesignTokens.SoftText)
-        Column(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .fillMaxWidth()
-                .height(if (isLandscape) 120.dp else 200.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.background)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
-        ) {
-            paragraphs.forEach { paragraph ->
-                Text(
-                    text = paragraph,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = palette.foreground,
-                    fontFamily = fontFamily,
-                    fontSize = (19 * settings.fontScale).sp,
-                    lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
-                    letterSpacing = 0.sp,
-                    style = readerBodyStyle(settings, isTxt)
-                )
+        textIndent = TextIndent(
+            firstLine = when {
+                isTxt && settings.indentTxtParagraphs -> 2.em
+                !isTxt && settings.layout.indentOther -> 2.em
+                else -> 0.em
             }
-        }
-    }
-}
-
-private data class ReaderThemeOption(
-    val label: String,
-    val color: Color,
-    val theme: ReaderTheme
-)
-
-private fun readerThemeOptions() = listOf(
-    ReaderThemeOption("白色", Color.White, ReaderTheme.LIGHT),
-    ReaderThemeOption("米纸", Color(0xFFF2E4CE), ReaderTheme.PAPER),
-    ReaderThemeOption("护眼绿", Color(0xFFD3E8C9), ReaderTheme.GREEN),
-    ReaderThemeOption("深灰", Color(0xFF4B4B4B), ReaderTheme.GRAY),
-    ReaderThemeOption("夜间", Color(0xFF101010), ReaderTheme.DARK)
-)
-
-@Composable
-private fun ScopeToggle(
-    isBookSpecific: Boolean,
-    onScopeChange: (Boolean) -> Unit
-) {
-    SlidingSegmentedControl(
-        options = listOf("全局默认", "本书设置"),
-        selectedIndex = if (isBookSpecific) 1 else 0,
-        onSelected = { onScopeChange(it == 1) },
-        modifier = Modifier.fillMaxWidth()
+        )
     )
-}
 
 @Composable
 private fun SettingsPageHeader(
@@ -2569,279 +1964,6 @@ private fun SettingsPageHeader(
         ) {
             trailingIcon?.let { Icon(it, null, tint = DesignTokens.SoftText) }
             trailingText?.let { Text(it, color = DesignTokens.SoftText) }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ThemeDot(
-    label: String,
-    color: Color,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Canvas(
-                modifier = Modifier
-                    .size(48.dp)
-                    .border(1.dp, if (selected) DesignTokens.Accent else Color.Transparent, CircleShape)
-                    .padding(3.dp)
-            ) {
-                drawCircle(color)
-                if (color == Color.White) {
-                    drawCircle(Color(0xFFEDE8E2), style = Stroke(width = 2f))
-                }
-            }
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .background(DesignTokens.Accent, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
-        }
-        Text(label, color = DesignTokens.SoftText)
-    }
-}
-
-@Composable
-private fun SettingLineCard(title: String, trailing: String, onClick: () -> Unit = {}) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(trailing, color = DesignTokens.SoftText, style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-@Composable
-private fun SliderCard(
-    title: String,
-    leading: String,
-    trailing: String,
-    valueLabel: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(leading, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = DesignTokens.SoftText)
-                Slider(
-                    value = value,
-                    onValueChange = onValueChange,
-                    valueRange = range,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 18.dp),
-                    colors = SliderDefaults.colors(
-                        thumbColor = DesignTokens.Accent,
-                        activeTrackColor = DesignTokens.Accent,
-                        inactiveTrackColor = DesignTokens.Hairline
-                    )
-                )
-                Text(trailing, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = DesignTokens.SoftText)
-            }
-            Text(valueLabel, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = DesignTokens.SoftText)
-        }
-    }
-}
-
-@Composable
-private fun SegmentedSetting(
-    title: String,
-    options: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(title, modifier = Modifier.width(106.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .background(Color(0xFFF3F1EF), RoundedCornerShape(14.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                options.forEachIndexed { index, option ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(
-                                if (index == selected) Color.White else Color.Transparent,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .then(
-                                if (index == selected) Modifier.border(1.dp, DesignTokens.Accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                else Modifier
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onSelect(index) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(option, color = if (index == selected) DesignTokens.Accent else DesignTokens.SoftText)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IconSegmentedSetting(
-    selected: TextAlignment,
-    onSelect: (TextAlignment) -> Unit
-) {
-    val alignments = listOf(
-        TextAlignment.LEFT to Icons.AutoMirrored.Filled.FormatAlignLeft,
-        TextAlignment.CENTER to Icons.Filled.FormatAlignCenter,
-        TextAlignment.RIGHT to Icons.AutoMirrored.Filled.FormatAlignRight,
-        TextAlignment.JUSTIFY to Icons.Filled.FormatAlignJustify
-    )
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(76.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("对齐方式", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            alignments.forEachIndexed { index, (alignment, icon) ->
-                Box(
-                    modifier = Modifier
-                        .padding(start = if (index == 0) 0.dp else 12.dp)
-                        .size(54.dp, 42.dp)
-                        .background(if (alignment == selected) Color.White else Color(0xFFF3F1EF), RoundedCornerShape(12.dp))
-                        .border(
-                            1.dp,
-                            if (alignment == selected) DesignTokens.Accent.copy(alpha = 0.45f) else Color.Transparent,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(alignment) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, null, tint = if (alignment == selected) DesignTokens.Accent else DesignTokens.SoftText)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwitchSetting(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(84.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = DesignTokens.SoftText)
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(checkedTrackColor = DesignTokens.Accent)
-            )
         }
     }
 }
@@ -3004,75 +2126,6 @@ private fun ThemeSettingsPage(
 }
 
 @Composable
-private fun ReaderThemePage(
-    settings: ReaderSettings,
-    onBack: () -> Unit,
-    onThemeChange: (ReaderTheme) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.White)
-            .padding(horizontal = 24.dp, vertical = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        SettingsPageHeader("阅读主题", onBack = onBack)
-        Text("选择阅读主题", style = MaterialTheme.typography.titleLarge)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ThemePreviewCard(
-                label = "明亮",
-                selected = settings.theme == ReaderTheme.LIGHT,
-                dark = false,
-                modifier = Modifier.weight(1f)
-            ) {
-                onThemeChange(ReaderTheme.LIGHT)
-            }
-            ThemePreviewCard(
-                label = "纸张",
-                selected = settings.theme == ReaderTheme.PAPER,
-                dark = false,
-                modifier = Modifier.weight(1f)
-            ) {
-                onThemeChange(ReaderTheme.PAPER)
-            }
-            ThemePreviewCard(
-                label = "护眼",
-                selected = settings.theme == ReaderTheme.GREEN,
-                dark = false,
-                modifier = Modifier.weight(1f)
-            ) {
-                onThemeChange(ReaderTheme.GREEN)
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            ThemePreviewCard(
-                label = "灰色",
-                selected = settings.theme == ReaderTheme.GRAY,
-                dark = true,
-                modifier = Modifier.weight(1f)
-            ) {
-                onThemeChange(ReaderTheme.GRAY)
-            }
-            ThemePreviewCard(
-                label = "深色",
-                selected = settings.theme == ReaderTheme.DARK,
-                dark = true,
-                modifier = Modifier.weight(1f)
-            ) {
-                onThemeChange(ReaderTheme.DARK)
-            }
-            Spacer(Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
 private fun ThemePreviewCard(
     label: String,
     selected: Boolean,
@@ -3128,14 +2181,14 @@ private fun ThemePreviewCard(
     }
 }
 
-private data class ReaderPalette(
+internal data class ReaderPalette(
     val background: Color,
     val foreground: Color,
     val muted: Color,
     val divider: Color
 )
 
-private fun readerColors(theme: ReaderTheme): ReaderPalette = when (theme) {
+internal fun readerColors(theme: ReaderTheme): ReaderPalette = when (theme) {
     ReaderTheme.LIGHT -> ReaderPalette(
         background = Color(0xFFFFFCF8),
         foreground = Color(0xFF201E1B),
@@ -3180,14 +2233,14 @@ private fun readingDurationLabel(seconds: Long): String {
     return if (minutes >= 60) "${minutes / 60}小时${minutes % 60}分钟" else "${minutes}分钟"
 }
 
-private fun lineHeightToIndex(lineHeight: Float): Int = when {
+internal fun lineHeightToIndex(lineHeight: Float): Int = when {
     lineHeight < 1.1f -> 0
     lineHeight < 1.3f -> 1
     lineHeight > 1.6f -> 3
     else -> 2
 }
 
-private fun indexToLineHeight(index: Int): Float = when (index) {
+internal fun indexToLineHeight(index: Int): Float = when (index) {
     0 -> 1.0f
     1 -> 1.2f
     2 -> 1.45f
@@ -3195,14 +2248,15 @@ private fun indexToLineHeight(index: Int): Float = when (index) {
     else -> 1.45f
 }
 
-private enum class FontCategory(val label: String) {
+internal enum class FontCategory(val label: String) {
     ALL("全部"),
+    RECENT("最近"),
     SYSTEM("系统"),
     BUILT_IN("内置"),
     LOCAL("本地")
 }
 
-private data class FontGridOption(
+internal data class FontGridOption(
     val key: String,
     val title: String,
     val category: FontCategory,
@@ -3211,169 +2265,7 @@ private data class FontGridOption(
 )
 
 @Composable
-private fun FontSelectionDialog(
-    settings: ReaderSettings,
-    importedFonts: List<ReaderImportedFont>,
-    onSelect: (ReaderFontType) -> Unit,
-    onSelectImported: (ReaderImportedFont) -> Unit,
-    onImport: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var selectedCategory by remember { mutableStateOf(FontCategory.ALL) }
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val options = remember(importedFonts) {
-        ReaderFontCatalog.builtInFonts.map { option ->
-            FontGridOption(
-                key = "built-in-${option.type.name}",
-                title = option.label,
-                category = if (option.type == ReaderFontType.SYSTEM) FontCategory.SYSTEM else FontCategory.BUILT_IN,
-                type = option.type
-            )
-        } + importedFonts.map { font ->
-            FontGridOption(
-                key = "local-${font.path}",
-                title = font.name,
-                category = FontCategory.LOCAL,
-                importedFont = font
-            )
-        }
-    }
-    val visibleOptions = if (selectedCategory == FontCategory.ALL) {
-        options
-    } else {
-        options.filter { it.category == selectedCategory }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth(if (isLandscape) 0.88f else 0.94f)
-                .fillMaxHeight(if (isLandscape) 0.9f else 0.86f),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭字体选择")
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("字体", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "当前选择 · ${ReaderFontCatalog.selectedLabel(settings)}",
-                            color = DesignTokens.SoftText,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    TextButton(onClick = onImport) {
-                        Text("导入字体", color = DesignTokens.Accent)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    FontCategory.entries.forEach { category ->
-                        val count = if (category == FontCategory.ALL) {
-                            options.size
-                        } else {
-                            options.count { it.category == category }
-                        }
-                        FontCategoryTab(
-                            label = "${category.label}($count)",
-                            selected = selectedCategory == category,
-                            modifier = Modifier.weight(1f),
-                            onClick = { selectedCategory = category }
-                        )
-                    }
-                }
-
-                if (visibleOptions.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            if (selectedCategory == FontCategory.LOCAL) "还没有导入本地字体" else "该分类暂无字体",
-                            color = DesignTokens.SoftText
-                        )
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(visibleOptions, key = { it.key }) { option ->
-                            val selected = if (option.importedFont != null) {
-                                settings.fontType == ReaderFontType.CUSTOM &&
-                                    settings.customFontPath == option.importedFont.path
-                            } else {
-                                settings.fontType == option.type
-                            }
-                            FontGridCard(
-                                option = option,
-                                selected = selected,
-                                onClick = {
-                                    option.importedFont?.let(onSelectImported)
-                                        ?: option.type?.let(onSelect)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FontCategoryTab(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) MaterialTheme.colorScheme.background else Color.Transparent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            label,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onBackground else DesignTokens.SoftText,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun FontGridCard(
+internal fun FontGridCard(
     option: FontGridOption,
     selected: Boolean,
     onClick: () -> Unit

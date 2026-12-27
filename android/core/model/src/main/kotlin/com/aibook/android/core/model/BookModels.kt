@@ -106,6 +106,16 @@ data class ReadingProgress(
     val positionLabel: String? = null
 )
 
+enum class ContentsSummary { ALL, CHAPTER, PROGRESS, DURATION }
+
+data class ReaderLayout(
+    val tracking: Int = 0,
+    val horizontal: Int = 1,
+    val vertical: Int = 1,
+    val indentOther: Boolean = false,
+    val summary: ContentsSummary = ContentsSummary.ALL
+)
+
 data class ReaderSettings(
     val fontScale: Float = 1.0f,
     val fontType: ReaderFontType = ReaderFontType.SYSTEM,
@@ -126,7 +136,8 @@ data class ReaderSettings(
     val mergeTxtShortLines: Boolean = false,
     val indentTxtParagraphs: Boolean = false,
     val contentsStyle: ReaderContentsStyle = ReaderContentsStyle.CLASSIC,
-    val showContentsProgress: Boolean = true
+    val showContentsProgress: Boolean = true,
+    val layout: ReaderLayout = ReaderLayout()
 )
 
 enum class ReaderFontType {

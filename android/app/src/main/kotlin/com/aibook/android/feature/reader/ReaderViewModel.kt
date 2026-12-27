@@ -23,6 +23,7 @@ import com.aibook.android.core.model.ReaderFontCatalog
 import com.aibook.android.core.model.ReaderFontType
 import com.aibook.android.core.model.ReaderImportedFont
 import com.aibook.android.core.model.ReaderOrientationMode
+import com.aibook.android.core.model.ReaderLayout
 import com.aibook.android.core.model.ReaderSettings
 import com.aibook.android.core.model.ReaderTheme
 import com.aibook.android.core.model.ReadingProgress
@@ -216,6 +217,7 @@ class ReaderViewModel(
     }
 
     init {
+        observeDefault(readerSettingsStore.layout) { copy(layout = it) }
         observeDefault(readerSettingsStore.fontScale) { copy(fontScale = it) }
         observeDefault(readerSettingsStore.fontType) { copy(fontType = it) }
         observeDefault(readerSettingsStore.customFontName) { copy(customFontName = it) }
@@ -1066,6 +1068,21 @@ class ReaderViewModel(
         }
     }
 
+    fun setLayout(value: ReaderLayout) {
+        changeSettings({ copy(layout = value) }) {
+            readerSettingsStore.setLayout(value)
+        }
+    }
+
+    fun openHighlight(highlight: ReaderHighlight) {
+        val chapter = ReaderAnchor.chapter(_state.value.chapters, highlight.chapterHref, highlight.chapterIndex)
+        if (chapter == null) {
+            _state.update { it.copy(notice = "笔记对应的章节已不可用") }
+            return
+        }
+        openSearchMatch(ReaderSearchMatch(chapter, highlight.lineIndex))
+    }
+
     fun setFontScale(value: Float) {
         changeSettings({ copy(fontScale = value) }) {
             readerSettingsStore.setFontScale(value)
@@ -1223,6 +1240,7 @@ class ReaderViewModel(
     fun resetSettings() {
         val defaults = ReaderSettings()
         if (_state.value.isBookSpecific) return saveOptions(defaults)
+        viewModelScope.launch { readerSettingsStore.setLayout(defaults.layout) }
         viewModelScope.launch {
             readerSettingsStore.setFontScale(defaults.fontScale)
             readerSettingsStore.setFontType(defaults.fontType)

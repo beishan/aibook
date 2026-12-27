@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.aibook.android.core.model.ReaderSettings
+import com.aibook.android.core.model.ContentsSummary
+import com.aibook.android.core.model.ReaderLayout
 import com.aibook.android.core.model.ReaderFontType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -16,6 +18,47 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReaderSettingsStoreTest {
+    private fun memoryPreferences() = object : DataStore<Preferences> {
+        override val data = MutableStateFlow(emptyPreferences())
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+            data.value = transform(data.value)
+            return data.value
+        }
+    }
+
+    @Test
+    fun layoutDefaultsAndBookOverridesRemainSeparateAfterReopening() = runTest {
+        val data = memoryPreferences()
+        val store = ReaderSettingsStore(data)
+        val layout = ReaderLayout(2, 0, 2, true, ContentsSummary.DURATION)
+        val book = ReaderSettings(layout = layout.copy(tracking = 1, summary = ContentsSummary.CHAPTER))
+        store.setLayout(layout)
+        store.saveBookSettings("cloud-12", book)
+        val reopened = ReaderSettingsStore(data)
+        assertEquals(layout, reopened.layout.first())
+        assertEquals(book, reopened.bookSettings("cloud-12").first())
+        reopened.saveBookSettings("cloud-12", null)
+        assertEquals(null, reopened.bookSettings("cloud-12").first())
+        assertEquals(layout, reopened.layout.first())
+    }
+
+    @Test
+    fun layoutFitsExistingPreferenceApiAndReadsLegacyValues() {
+        val encoded = BookReaderOptions.encode(ReaderSettings())
+        kotlin.test.assertTrue(encoded.size <= 24)
+        kotlin.test.assertTrue(encoded.keys.all { it.matches(Regex("[a-zA-Z]{1,40}")) })
+        val legacy = mapOf("fontScale" to "1.25", "indentTxtParagraphs" to "true")
+        val previous = requireNotNull(BookReaderOptions.decode(legacy, emptyList()))
+        assertEquals(ReaderLayout(), previous.layout)
+        assertEquals(true, previous.indentTxtParagraphs)
+        assertEquals(1.25f, previous.fontScale)
+        val invalid = mapOf(
+            "tracking" to "-9", "horizontalMargin" to "12", "verticalMargin" to "abc",
+            "contentsSummary" to "UNKNOWN", "indentOther" to "maybe"
+        )
+        assertEquals(ReaderLayout(horizontal = 2), BookReaderOptions.decode(invalid, emptyList())?.layout)
+    }
+
     @Test
     fun bookSettingsAreIndependentAndCanReturnToDefaults() = runTest {
         val file = Files.createTempDirectory("reader-book").resolve("prefs.preferences_pb").toFile()
@@ -30,13 +73,7 @@ class ReaderSettingsStoreTest {
 
     @Test
     fun clearingBookSettingsRemovesOverrides() = runTest {
-        val data = object : DataStore<Preferences> {
-            override val data = MutableStateFlow(emptyPreferences())
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
-                data.value = transform(data.value)
-                return data.value
-            }
-        }
+        val data = memoryPreferences()
         val store = ReaderSettingsStore(data)
         store.saveBookSettings("local-1", ReaderSettings())
         assertEquals(ReaderSettings(), store.bookSettings("local-1").first())
