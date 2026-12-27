@@ -1,6 +1,7 @@
 package com.aibook.android.core.data.prefs
 
 import android.content.Context
+import com.aibook.android.core.model.ReaderSettings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -120,6 +121,66 @@ class ReaderSettingsStore(
         runCatching { TextAlignment.valueOf(name) }.getOrDefault(TextAlignment.LEFT)
     }
 
+    private val bookSync = Mutex()
+
+    private fun bookKey(id: String?, key: String) = stringSetPreferencesKey("reader_${id ?: "guest"}_$key")
+    private fun dirtyKey(id: String, key: String) = booleanPreferencesKey("dirty_${id}_$key")
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun bookSettings(key: String): Flow<ReaderSettings?> = account.flatMapLatest { id ->
+        channelFlow {
+            if (id != null) launch { syncBook(id, key) }
+            combine(dataStore.data, importedFonts) { prefs, fonts ->
+                val options = prefs[bookKey(id, key)].orEmpty().associate {
+                    it.substringBefore('=') to it.substringAfter('=')
+                }
+                BookReaderOptions.decode(options, fonts)
+            }.distinctUntilChanged().collect { send(it) }
+        }
+    }
+
+    suspend fun saveBookSettings(key: String, settings: ReaderSettings?) {
+        val id = account.first()
+        val options = settings?.let(BookReaderOptions::encode).orEmpty()
+        dataStore.edit { prefs ->
+            prefs[bookKey(id, key)] = options.map { it.key + "=" + it.value }.toSet()
+            if (id != null) prefs[dirtyKey(id, key)] = true
+        }
+    }
+
+    suspend fun syncBookSettings(key: String) {
+        val id = account.first() ?: return
+        syncBook(id, key)
+    }
+
+    private suspend fun syncBook(id: String, key: String) = bookSync.withLock {
+        val repository = server ?: return@withLock
+        if (account.first() != id) return@withLock
+        val cache = bookKey(id, key)
+        val pending = dirtyKey(id, key)
+        val snapshot = dataStore.data.first()
+        try {
+            val api = repository.personalLibraries()
+            val options = if (snapshot[pending] == true) {
+                api.saveReaderOptions(key, snapshot[cache].orEmpty().associate {
+                    it.substringBefore('=') to it.substringAfter('=')
+                })
+            } else {
+                api.readerOptions(key)
+            }
+            dataStore.edit { prefs ->
+                if (prefs[cache] == snapshot[cache] && prefs[pending] == snapshot[pending]) {
+                    prefs[cache] = options.map { it.key + "=" + it.value }.toSet()
+                    prefs.remove(pending)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 离线或旧版服务端保留本地更改，下次打开同一本书时重试。
+        }
+    }
+
     private val turnSync = Mutex()
     private val account = server?.let { repository ->
         combine(repository.isLoggedIn, repository.serverUrl, repository.username) { loggedIn, _, name ->
@@ -236,12 +297,13 @@ class ReaderSettingsStore(
         }
     }
 
-    suspend fun addImportedFonts(fonts: List<ReaderImportedFont>) {
+    suspend fun addImportedFonts(fonts: List<ReaderImportedFont>, select: Boolean = true) {
         if (fonts.isEmpty()) return
         dataStore.edit {
             it[Keys.IMPORTED_FONTS] = it[Keys.IMPORTED_FONTS]
                 .orEmpty()
                 .plus(fonts.map(::encodeImportedFont))
+            if (!select) return@edit
             val selected = fonts.first()
             it[Keys.FONT_TYPE] = ReaderFontType.CUSTOM.name
             it[Keys.CUSTOM_FONT_NAME] = selected.name

@@ -1,6 +1,8 @@
 package com.aibook.android.feature.reader
 
 import android.content.Context
+import com.aibook.android.core.model.ReadingProgress
+import com.aibook.android.core.reader.ReaderChapterSelection
 import com.aibook.android.core.reader.EpubBookContent
 import com.aibook.android.core.reader.EpubMetadata
 import com.aibook.android.core.reader.ReaderChapter
@@ -19,7 +21,7 @@ class ReadiumEpubReader(
 ) {
     private val appContext = context.applicationContext
 
-    suspend fun parse(file: File, initialHref: String? = null): EpubBookContent {
+    suspend fun parse(file: File, progress: ReadingProgress?): EpubBookContent {
         return withPublication(file) { publication ->
             val chapters = publication.readingOrder.mapIndexed { index, link ->
                 link.toReaderChapterStub(index)
@@ -27,9 +29,13 @@ class ReadiumEpubReader(
             if (chapters.isEmpty()) {
                 return@withPublication EpubBookContent()
             }
-            val initialIndex = chapters.indexOfFirst { it.href == initialHref }
-                .takeIf { it >= 0 }
-                ?: 0
+            val initialIndex = ReaderChapterSelection.selectInitialIndex(
+                chapters = chapters,
+                preferredHref = progress?.chapterHref,
+                preferredIndex = progress?.chapterIndex,
+                preferredTitle = progress?.chapterTitle,
+                contentPending = true
+            )
             val initialChapter = publication.toReaderChapter(
                 index = initialIndex,
                 link = publication.readingOrder[initialIndex]
@@ -43,6 +49,17 @@ class ReadiumEpubReader(
                 ),
                 chapters = chapters.replaceChapter(initialChapter)
             )
+        }
+    }
+
+    suspend fun scan(
+        file: File,
+        chapters: List<ReaderChapter>,
+        visit: suspend (ReaderChapter) -> Unit
+    ) = withPublication(file) { publication ->
+        for (chapter in chapters) {
+            val link = publication.readingOrder[chapter.index]
+            visit(if (chapter.content.isBlank()) publication.toReaderChapter(chapter.index, link) else chapter)
         }
     }
 

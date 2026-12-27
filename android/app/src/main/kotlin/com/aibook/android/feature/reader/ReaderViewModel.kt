@@ -49,6 +49,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.Instant
+import com.aibook.android.core.network.api.dto.ReadingProgressDTO
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -69,11 +79,12 @@ data class ReaderUiState(
     val remoteVersionId: Long? = null,
     val remoteFormat: String? = null,
     val structuredChapterIds: Map<Int, Long> = emptyMap(),
+    val remoteFavorite: Boolean? = null,
+    val notice: String? = null,
     val remoteProgress: ReadingProgress? = null,
     val settings: ReaderSettings = ReaderSettings(),
     val importedFonts: List<ReaderImportedFont> = emptyList(),
     val isBookSpecific: Boolean = false,
-    val hasSettingsDraft: Boolean = false,
     val bookmarks: List<ReaderBookmark> = emptyList(),
     val highlights: List<ReaderHighlight> = emptyList(),
     val returnPositions: List<ReaderBookmark> = emptyList(),
@@ -84,8 +95,7 @@ data class ReaderUiState(
     val hasReadableContent: Boolean get() =
         loadedChapters.any { it.content.isNotBlank() || !it.imageUri.isNullOrBlank() }
     val currentChapterTitle: String get() =
-        loadedChapters.lastOrNull()?.title
-            ?: chapters.getOrNull(currentChapterIndex)?.title
+        chapters.getOrNull(currentChapterIndex)?.title
             ?: book?.progress?.chapterTitle
             ?: remoteProgress?.chapterTitle
             ?: ""
@@ -112,52 +122,110 @@ class ReaderViewModel(
     private val bookRepository: BookRepository,
     private val readerSettingsStore: ReaderSettingsStore,
     private val serverRepository: ServerRepository,
-    private val readerBookmarkRepository: ReaderBookmarkRepository
-    , private val readerHighlightRepository: ReaderHighlightRepository,
+    private val readerBookmarkRepository: ReaderBookmarkRepository,
+    private val readerHighlightRepository: ReaderHighlightRepository,
     private val contentLoaderRegistry: BookContentLoaderRegistry
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReaderUiState())
     private val loadingChapterIndexes = mutableSetOf<Int>()
+    private val prefetching = mutableSetOf<Int>()
     private var chapterSelectionRequestId = 0L
     private val structuredChapterCache = StructuredChapterCache(File(appContext.cacheDir, "structured-chapters"))
     private var structuredCacheNamespace: String = "default"
-    private var settingsSnapshot: ReaderSettings? = null
     private var bookmarkObservationJob: Job? = null
     private var highlightObservationJob: Job? = null
+    private var epubFile: File? = null
+    private var pendingSave: Job? = null
+    private val saveLock = Mutex()
+    private var readingActive = true
     private var readingStartedAtMillis: Long = 0L
 
     val uiState: StateFlow<ReaderUiState> = _state
         .asStateFlow()
 
+    private var globalSettings = ReaderSettings()
+    private var optionsKey: String? = null
+    private var optionsJob: Job? = null
+    private var syncOptions: Job? = null
+    private val optionsLock = Mutex()
+
+    private fun <T> observeDefault(
+        flow: kotlinx.coroutines.flow.Flow<T>,
+        change: ReaderSettings.(T) -> ReaderSettings
+    ) {
+        viewModelScope.launch {
+            flow.collect { value ->
+                globalSettings = globalSettings.change(value)
+                _state.update { if (it.isBookSpecific) it else it.copy(settings = globalSettings) }
+            }
+        }
+    }
+
+    private fun observeOptions(key: String) {
+        if (optionsKey == key) return
+        optionsKey = key
+        optionsJob?.cancel()
+        optionsJob = viewModelScope.launch {
+            readerSettingsStore.bookSettings(key).collect { options ->
+                _state.update {
+                    it.copy(isBookSpecific = options != null, settings = options ?: globalSettings)
+                }
+            }
+        }
+    }
+
+    private fun saveOptions(options: ReaderSettings?) {
+        val key = optionsKey ?: return
+        _state.update {
+            it.copy(isBookSpecific = options != null, settings = options ?: globalSettings)
+        }
+        viewModelScope.launch {
+            optionsLock.withLock {
+                readerSettingsStore.saveBookSettings(key, options)
+                syncOptions?.cancel()
+                syncOptions = viewModelScope.launch {
+                    delay(350)
+                    readerSettingsStore.syncBookSettings(key)
+                }
+            }
+        }
+    }
+
+    private fun changeSettings(change: ReaderSettings.() -> ReaderSettings, save: suspend () -> Unit) {
+        val state = _state.value
+        if (state.isBookSpecific) saveOptions(state.settings.change())
+        else viewModelScope.launch { save() }
+    }
+
     init {
-        viewModelScope.launch { readerSettingsStore.fontScale.collect { v -> _state.update { it.copy(settings = it.settings.copy(fontScale = v)) } } }
-        viewModelScope.launch { readerSettingsStore.fontType.collect { v -> _state.update { it.copy(settings = it.settings.copy(fontType = v)) } } }
-        viewModelScope.launch { readerSettingsStore.customFontName.collect { v -> _state.update { it.copy(settings = it.settings.copy(customFontName = v)) } } }
-        viewModelScope.launch { readerSettingsStore.customFontPath.collect { v -> _state.update { it.copy(settings = it.settings.copy(customFontPath = v)) } } }
+        observeDefault(readerSettingsStore.fontScale) { copy(fontScale = it) }
+        observeDefault(readerSettingsStore.fontType) { copy(fontType = it) }
+        observeDefault(readerSettingsStore.customFontName) { copy(customFontName = it) }
+        observeDefault(readerSettingsStore.customFontPath) { copy(customFontPath = it) }
         viewModelScope.launch { readerSettingsStore.importedFonts.collect { v -> _state.update { it.copy(importedFonts = v) } } }
-        viewModelScope.launch { readerSettingsStore.lineHeight.collect { v -> _state.update { it.copy(settings = it.settings.copy(lineHeight = v)) } } }
-        viewModelScope.launch { readerSettingsStore.theme.collect { v -> _state.update { it.copy(settings = it.settings.copy(theme = v)) } } }
-        viewModelScope.launch { readerSettingsStore.paragraphSpacing.collect { v -> _state.update { it.copy(settings = it.settings.copy(paragraphSpacing = v)) } } }
-        viewModelScope.launch { readerSettingsStore.textAlignment.collect { v -> _state.update { it.copy(settings = it.settings.copy(textAlignment = v)) } } }
-        viewModelScope.launch { readerSettingsStore.pageTurnMode.collect { v -> _state.update { it.copy(settings = it.settings.copy(pageTurnMode = v)) } } }
-        viewModelScope.launch { readerSettingsStore.autoBrightness.collect { v -> _state.update { it.copy(settings = it.settings.copy(autoBrightness = v)) } } }
-        viewModelScope.launch { readerSettingsStore.brightness.collect { v -> _state.update { it.copy(settings = it.settings.copy(brightness = v)) } } }
-        viewModelScope.launch { readerSettingsStore.orientationMode.collect { v -> _state.update { it.copy(settings = it.settings.copy(orientationMode = v)) } } }
-        viewModelScope.launch { readerSettingsStore.autoPageIntervalSeconds.collect { v -> _state.update { it.copy(settings = it.settings.copy(autoPageIntervalSeconds = v)) } } }
-        viewModelScope.launch { readerSettingsStore.autoScrollSpeed.collect { v -> _state.update { it.copy(settings = it.settings.copy(autoScrollSpeed = v)) } } }
-        viewModelScope.launch { readerSettingsStore.screenAlwaysOn.collect { v -> _state.update { it.copy(settings = it.settings.copy(screenAlwaysOn = v)) } } }
-        viewModelScope.launch { readerSettingsStore.compressTxtBlankLines.collect { v -> _state.update { it.copy(settings = it.settings.copy(compressTxtBlankLines = v)) } } }
-        viewModelScope.launch { readerSettingsStore.mergeTxtShortLines.collect { v -> _state.update { it.copy(settings = it.settings.copy(mergeTxtShortLines = v)) } } }
-        viewModelScope.launch { readerSettingsStore.indentTxtParagraphs.collect { v -> _state.update { it.copy(settings = it.settings.copy(indentTxtParagraphs = v)) } } }
-        viewModelScope.launch { readerSettingsStore.contentsStyle.collect { v -> _state.update { it.copy(settings = it.settings.copy(contentsStyle = v)) } } }
-        viewModelScope.launch { readerSettingsStore.showContentsProgress.collect { v -> _state.update { it.copy(settings = it.settings.copy(showContentsProgress = v)) } } }
+        observeDefault(readerSettingsStore.lineHeight) { copy(lineHeight = it) }
+        observeDefault(readerSettingsStore.theme) { copy(theme = it) }
+        observeDefault(readerSettingsStore.paragraphSpacing) { copy(paragraphSpacing = it) }
+        observeDefault(readerSettingsStore.textAlignment) { copy(textAlignment = it) }
+        observeDefault(readerSettingsStore.pageTurnMode) { copy(pageTurnMode = it) }
+        observeDefault(readerSettingsStore.autoBrightness) { copy(autoBrightness = it) }
+        observeDefault(readerSettingsStore.brightness) { copy(brightness = it) }
+        observeDefault(readerSettingsStore.orientationMode) { copy(orientationMode = it) }
+        observeDefault(readerSettingsStore.autoPageIntervalSeconds) { copy(autoPageIntervalSeconds = it) }
+        observeDefault(readerSettingsStore.autoScrollSpeed) { copy(autoScrollSpeed = it) }
+        observeDefault(readerSettingsStore.screenAlwaysOn) { copy(screenAlwaysOn = it) }
+        observeDefault(readerSettingsStore.compressTxtBlankLines) { copy(compressTxtBlankLines = it) }
+        observeDefault(readerSettingsStore.mergeTxtShortLines) { copy(mergeTxtShortLines = it) }
+        observeDefault(readerSettingsStore.indentTxtParagraphs) { copy(indentTxtParagraphs = it) }
+        observeDefault(readerSettingsStore.contentsStyle) { copy(contentsStyle = it) }
+        observeDefault(readerSettingsStore.showContentsProgress) { copy(showContentsProgress = it) }
     }
 
     fun loadLocalBook(bookId: String) {
         viewModelScope.launch {
             structuredCacheNamespace = "default"
-            readingStartedAtMillis = System.currentTimeMillis()
+            readingStartedAtMillis = android.os.SystemClock.elapsedRealtime()
             _state.value = _state.value.copy(
                 isLoading = true,
                 errorMessage = null,
@@ -169,7 +237,12 @@ class ReaderViewModel(
                 remoteProgress = null
             )
 
-            val book = bookRepository.getBook(bookId)
+            val local = bookRepository.getBook(bookId)
+            if (local != null) {
+                observeOptions(local.remoteBookId?.let { "cloud-" + it } ?: "local-" + (local.sha256 ?: local.id))
+            }
+            val book = if (local?.remoteBookId != null) restoreDownloadedProgress(local) else local
+            epubFile = null
             if (book == null) {
                 _state.value = _state.value.copy(isLoading = false, errorMessage = "书籍不存在")
                 return@launch
@@ -184,7 +257,7 @@ class ReaderViewModel(
                 currentScrollOffset = book.progress.scrollOffset,
                 scrollProgress = book.progress.percent
             )
-            // 下载书籍的正文、进度和批注均先从本地恢复，打开时不等待后台服务。
+            // 下载副本沿用本地批注，断网时也能读取。
             observeBookmarks(book.id)
             observeHighlights(book.id)
 
@@ -196,19 +269,7 @@ class ReaderViewModel(
                 }
                 when (book.format) {
                     BookFormat.EPUB -> {
-                        var epub = runCatching {
-                            ReadiumEpubReader(appContext).parse(file, book.progress.chapterHref)
-                        }.getOrNull()
-
-                        // Readium 返回空或初始章节内容为空时，降级到 EpubContentParser
-                        if (epub == null || epub.chapters.isEmpty() ||
-                            epub.chapters.firstOrNull()?.let { it.content.isBlank() && it.imageUri.isNullOrBlank() } == true
-                        ) {
-                            epub = runCatching {
-                                EpubContentParser.parse(file.readBytes())
-                            }.getOrNull() ?: epub ?: EpubBookContent()
-                        }
-
+                        val epub = readEpub(file, book.progress)
                         val chapters = epub.chapters
                         val fallback = if (chapters.isEmpty()) {
                             epub.fullText.ifBlank { readTxtFile(file) }
@@ -262,10 +323,39 @@ class ReaderViewModel(
         }
     }
 
+    private fun ReadingProgressDTO.toProgress(): ReadingProgress {
+        val position = locator?.let(::decodeRemoteLocator)
+        return ReadingProgress(
+            chapterHref = currentChapter,
+            chapterTitle = currentChapterTitle,
+            chapterIndex = position?.chapterIndex,
+            lineIndex = position?.lineIndex,
+            scrollOffset = position?.scrollOffset ?: 0,
+            percent = (totalProgress / 100f).coerceIn(0f, 1f)
+        )
+    }
+
+    private suspend fun restoreDownloadedProgress(book: LocalBook): LocalBook {
+        val id = book.remoteBookId ?: return book
+        val saved = withTimeoutOrNull(1800) {
+            serverRepository.getReadingProgress(id).getOrNull()
+        } ?: return book
+        val stamp = saved.lastReadAt ?: saved.updatedAt ?: return book
+        val remoteTime = runCatching { Instant.parse(stamp) }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(stamp).atZone(ZoneId.systemDefault()).toInstant() }
+                .getOrNull() ?: return book
+        if (book.lastReadAt?.let { !remoteTime.isAfter(it) } == true) return book
+        val progress = saved.toProgress()
+        if (progress.chapterIndex == null && progress.chapterHref.isNullOrBlank() &&
+            progress.chapterTitle.isNullOrBlank()
+        ) return book
+        return book.copy(progress = progress)
+    }
+
     fun loadRemoteBook(bookId: Long, requestedVersionId: Long? = null) {
         viewModelScope.launch {
             structuredCacheNamespace = serverRepository.structuredCacheNamespace()
-            readingStartedAtMillis = System.currentTimeMillis()
+            readingStartedAtMillis = android.os.SystemClock.elapsedRealtime()
             bookmarkObservationJob?.cancel()
             highlightObservationJob?.cancel()
             _state.value = _state.value.copy(
@@ -280,24 +370,23 @@ class ReaderViewModel(
                 structuredChapterIds = emptyMap(),
                 remoteProgress = null
             )
+            observeOptions("cloud-" + bookId)
+            epubFile = null
+            launch {
+                val favorite = serverRepository.getBookById(bookId).getOrNull()?.isFavorite
+                _state.update { it.copy(remoteFavorite = favorite ?: false) }
+            }
             try {
                 val versions = serverRepository.getBookVersions(bookId).getOrThrow()
                 val version = resolveReaderVersion(versions, requestedVersionId)
                 _state.update { it.copy(remoteVersionId = version.id) }
                 serverRepository.getReadingProgress(bookId, version.id).getOrThrow().let { saved ->
-                    val locator = saved.locator?.let(::decodeRemoteLocator)
+                    val progress = saved.toProgress()
                     _state.update {
                         it.copy(
                             remoteVersionId = version.id,
-                            remoteProgress = ReadingProgress(
-                                chapterHref = saved.currentChapter,
-                                chapterTitle = saved.currentChapterTitle,
-                                chapterIndex = locator?.chapterIndex,
-                                lineIndex = locator?.lineIndex,
-                                scrollOffset = locator?.scrollOffset ?: 0,
-                                percent = (saved.totalProgress / 100f).coerceIn(0f, 1f)
-                            ),
-                            scrollProgress = (saved.totalProgress / 100f).coerceIn(0f, 1f)
+                            remoteProgress = progress,
+                            scrollProgress = progress.percent
                         )
                     }
                 }
@@ -350,21 +439,38 @@ class ReaderViewModel(
     /**
      * 更新当前视图对应的章节、章节内行号与像素偏移。
      */
-    fun updateReadingPosition(chapterIndex: Int, lineIndex: Int, scrollOffset: Int) {
+    fun updateReadingPosition(
+        chapterIndex: Int,
+        lineIndex: Int,
+        scrollOffset: Int,
+        lines: Int = 1,
+        atEnd: Boolean = false,
+        progressUnit: Int = lineIndex
+    ) {
         val state = _state.value
-        val changedLine = chapterIndex != state.currentChapterIndex || lineIndex != state.currentLineIndex
-        if (changedLine || scrollOffset != state.currentScrollOffset) {
-            _state.update {
-                it.copy(
-                    currentChapterIndex = chapterIndex,
-                    currentLineIndex = lineIndex.coerceAtLeast(0),
-                    currentScrollOffset = scrollOffset.coerceAtLeast(0),
-                    scrollProgress = ReaderProgressCalculator.chapterProgress(chapterIndex, it.chapters.size)
-                )
-            }
+        val progress = ReaderProgressCalculator.chapterProgress(
+            chapterIndex, state.chapters.size, progressUnit, lines, atEnd
+        )
+        val changed = chapterIndex != state.currentChapterIndex || lineIndex != state.currentLineIndex ||
+            state.scrollProgress != progress
+        if (!changed && state.currentScrollOffset == scrollOffset) return
+        _state.update {
+            it.copy(
+                currentChapterIndex = chapterIndex,
+                currentLineIndex = lineIndex.coerceAtLeast(0),
+                currentScrollOffset = scrollOffset.coerceAtLeast(0),
+                scrollProgress = progress
+            )
         }
-        if (changedLine) {
-            saveProgress()
+        if ((changed || scrollOffset != state.currentScrollOffset) && pendingSave?.isActive != true) {
+            pendingSave = viewModelScope.launch {
+                delay(1200)
+                // 网络繁忙时只保留最新位置，避免累积等待中的逐行请求。
+                saveLock.withLock {
+                    pendingSave = null
+                    persistProgress(_state.value)
+                }
+            }
         }
     }
 
@@ -372,7 +478,26 @@ class ReaderViewModel(
         _state.update { it.copy(scrollProgress = percent) }
     }
 
+    fun clearNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
     fun toggleFavorite() {
+        val state = _state.value
+        if (state.remoteBookId != null) {
+            val favorite = state.remoteFavorite ?: return
+            _state.update { it.copy(remoteFavorite = null) }
+            viewModelScope.launch {
+                serverRepository.toggleFavorite(state.remoteBookId)
+                    .onSuccess { result ->
+                        _state.update { it.copy(remoteFavorite = result.isFavorite ?: !favorite) }
+                    }
+                    .onFailure {
+                        _state.update { it.copy(remoteFavorite = favorite, notice = "收藏更新失败，请重试") }
+                    }
+            }
+            return
+        }
         val book = _state.value.book ?: return
         viewModelScope.launch {
             val newFavorite = !book.favorite
@@ -469,7 +594,6 @@ class ReaderViewModel(
             ?: _state.value.chapters.indexOfFirst { it.href == bookmark.chapterHref }.takeIf { it >= 0 }
             ?: return
         val chapter = _state.value.chapters.getOrNull(targetIndex) ?: return
-        val book = _state.value.book
         if (rememberOrigin) rememberReadingPosition()
         val selectionRequestId = ++chapterSelectionRequestId
 
@@ -480,18 +604,18 @@ class ReaderViewModel(
             ) {
                 loadStructuredChapter(targetIndex) ?: run {
                     if (selectionRequestId == chapterSelectionRequestId) {
-                        _state.update { it.copy(errorMessage = "目标章节加载失败，请检查网络后重试") }
+                        _state.update { it.copy(notice = "目标章节加载失败，请检查网络后重试") }
                     }
                     return@launch
                 }
             } else if (
-                book != null && book.format == BookFormat.EPUB &&
+                epubFile != null &&
                 chapter.content.isBlank() && chapter.imageUri.isNullOrBlank()
             ) {
-                runCatching { ReadiumEpubReader(appContext).parseChapter(File(book.uri), targetIndex) }.getOrNull()
+                runCatching { ReadiumEpubReader(appContext).parseChapter(requireNotNull(epubFile), targetIndex) }.getOrNull()
                     ?: run {
                         if (selectionRequestId == chapterSelectionRequestId) {
-                            _state.update { it.copy(errorMessage = "目标章节加载失败，请重试") }
+                            _state.update { it.copy(notice = "目标章节加载失败，请重试") }
                         }
                         return@launch
                     }
@@ -522,12 +646,44 @@ class ReaderViewModel(
         }
     }
 
+    suspend fun search(query: String): List<ReaderSearchMatch> {
+        if (query.isBlank()) return emptyList()
+        val state = _state.value
+        val results = mutableListOf<ReaderSearchMatch>()
+        var incomplete = false
+        val file = epubFile
+        val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
+        withContext(Dispatchers.IO) {
+            suspend fun scan(chapter: ReaderChapter) {
+                currentCoroutineContext().ensureActive()
+                results += ReaderSearchCatalog.find(listOf(chapter), query, state.settings, isTxt)
+            }
+            if (file != null && state.chapters.any { it.content.isBlank() }) {
+                runCatching {
+                    ReadiumEpubReader(appContext).scan(file, state.chapters, ::scan)
+                }.onFailure {
+                    currentCoroutineContext().ensureActive()
+                    incomplete = true
+                }
+            } else {
+                for (chapter in state.chapters) {
+                    currentCoroutineContext().ensureActive()
+                    val item = if (chapter.content.isBlank() &&
+                        isStructuredChapterOnDemand(state, chapter.index)
+                    ) loadStructuredChapter(chapter.index) else chapter
+                    if (item == null) incomplete = true else scan(item)
+                }
+            }
+        }
+        if (incomplete) _state.update { it.copy(notice = "部分章节未能读取，搜索结果可能不完整") }
+        return results
+    }
+
     fun openSearchMatch(match: ReaderSearchMatch) {
         val state = _state.value
         val chapter = state.chapters.getOrNull(match.chapterIndex) ?: return
         rememberReadingPosition()
         val selectionRequestId = ++chapterSelectionRequestId
-        val book = state.book
 
         fun publish(loaded: ReaderChapter) {
             if (selectionRequestId != chapterSelectionRequestId) return
@@ -555,14 +711,15 @@ class ReaderViewModel(
             saveProgress()
         }
 
-        if (book?.format == BookFormat.EPUB && chapter.content.isBlank() && chapter.imageUri.isNullOrBlank()) {
-            if (!loadingChapterIndexes.add(match.chapterIndex)) return
+        if (chapter.content.isBlank() && (epubFile != null ||
+                isStructuredChapterOnDemand(state, match.chapterIndex))
+        ) {
             viewModelScope.launch {
-                val loaded = runCatching {
-                    ReadiumEpubReader(appContext).parseChapter(File(book.uri), match.chapterIndex)
-                }.getOrNull()
-                loadingChapterIndexes.remove(match.chapterIndex)
+                val loaded = epubFile?.let { file ->
+                    runCatching { ReadiumEpubReader(appContext).parseChapter(file, match.chapterIndex) }.getOrNull()
+                } ?: loadStructuredChapter(match.chapterIndex)
                 if (loaded != null) publish(loaded)
+                else _state.update { it.copy(notice = "目标章节未能读取") }
             }
         } else {
             publish(chapter)
@@ -631,7 +788,6 @@ class ReaderViewModel(
         rememberReadingPosition()
         val chapters = _state.value.chapters
         val chapter = chapters.getOrNull(index) ?: return
-        val book = _state.value.book
         val selectionRequestId = ++chapterSelectionRequestId
 
         if (isStructuredChapterOnDemand(_state.value, index) &&
@@ -641,17 +797,17 @@ class ReaderViewModel(
                 val loaded = loadStructuredChapter(index)
                 if (selectionRequestId != chapterSelectionRequestId) return@launch
                 if (loaded == null) {
-                    _state.update { it.copy(errorMessage = "章节加载失败，请检查网络后重试") }
+                    _state.update { it.copy(notice = "章节加载失败，请检查网络后重试") }
                     return@launch
                 }
                 publishSelectedChapter(index, loaded)
                 prefetchStructuredChapters(index)
             }
-        } else if (book != null && book.format == BookFormat.EPUB && chapter.content.isBlank() && chapter.imageUri.isNullOrBlank()) {
+        } else if (epubFile != null && chapter.content.isBlank() && chapter.imageUri.isNullOrBlank()) {
             // 需要先从 Readium 加载这个章节
             viewModelScope.launch {
                 val loaded = runCatching {
-                    ReadiumEpubReader(appContext).parseChapter(File(book.uri), index)
+                    ReadiumEpubReader(appContext).parseChapter(requireNotNull(epubFile), index)
                 }.getOrNull()
                 if (selectionRequestId != chapterSelectionRequestId) return@launch
                 if (loaded == null) return@launch
@@ -680,7 +836,6 @@ class ReaderViewModel(
         val nextIndex = (lastLoaded?.index ?: state.currentChapterIndex) + 1
         if (nextIndex >= state.chapters.size) return
         val nextChapter = state.chapters[nextIndex]
-        val book = state.book
 
         if (isStructuredChapterOnDemand(state, nextIndex) &&
             nextChapter.content.isBlank() && nextChapter.imageUri.isNullOrBlank()
@@ -690,7 +845,7 @@ class ReaderViewModel(
                 val loaded = loadStructuredChapter(nextIndex)
                 loadingChapterIndexes.remove(nextIndex)
                 if (loaded == null) {
-                    _state.update { it.copy(errorMessage = "下一章加载失败，请检查网络后重试") }
+                    _state.update { it.copy(notice = "下一章加载失败，请检查网络后重试") }
                     return@launch
                 }
                 _state.update {
@@ -702,11 +857,11 @@ class ReaderViewModel(
                 }
                 prefetchStructuredChapters(nextIndex)
             }
-        } else if (book?.format == BookFormat.EPUB && nextChapter.content.isBlank() && nextChapter.imageUri.isNullOrBlank()) {
+        } else if (epubFile != null && nextChapter.content.isBlank() && nextChapter.imageUri.isNullOrBlank()) {
             if (!loadingChapterIndexes.add(nextIndex)) return
             viewModelScope.launch {
                 val loaded = runCatching {
-                    ReadiumEpubReader(appContext).parseChapter(File(book.uri), nextIndex)
+                    ReadiumEpubReader(appContext).parseChapter(requireNotNull(epubFile), nextIndex)
                 }.getOrNull()
                 loadingChapterIndexes.remove(nextIndex)
                 if (loaded == null) return@launch
@@ -739,7 +894,6 @@ class ReaderViewModel(
         val previousIndex = firstLoaded.index - 1
         if (previousIndex < 0) return
         val previousChapter = state.chapters.getOrNull(previousIndex) ?: return
-        val book = state.book
 
         fun prepend(loaded: ReaderChapter) {
             _state.update { current ->
@@ -767,19 +921,19 @@ class ReaderViewModel(
                 val loaded = loadStructuredChapter(previousIndex)
                 loadingChapterIndexes.remove(previousIndex)
                 if (loaded == null) {
-                    _state.update { it.copy(errorMessage = "上一章加载失败，请检查网络后重试") }
+                    _state.update { it.copy(notice = "上一章加载失败，请检查网络后重试") }
                     return@launch
                 }
                 prepend(loaded)
                 prefetchStructuredChapters(previousIndex)
             }
-        } else if (book?.format == BookFormat.EPUB &&
+        } else if (epubFile != null &&
             previousChapter.content.isBlank() && previousChapter.imageUri.isNullOrBlank()
         ) {
             if (!loadingChapterIndexes.add(previousIndex)) return
             viewModelScope.launch {
                 val loaded = runCatching {
-                    ReadiumEpubReader(appContext).parseChapter(File(book.uri), previousIndex)
+                    ReadiumEpubReader(appContext).parseChapter(requireNotNull(epubFile), previousIndex)
                 }.getOrNull()
                 loadingChapterIndexes.remove(previousIndex)
                 if (loaded != null) prepend(loaded)
@@ -789,28 +943,54 @@ class ReaderViewModel(
         }
     }
 
-    fun saveProgress() {
-        viewModelScope.launch {
-            persistProgress(_state.value)
-            persistReadingDuration()
+    fun setReadingActive(active: Boolean) {
+        if (readingActive == active) return
+        readingActive = active
+        if (active) {
+            readingStartedAtMillis = android.os.SystemClock.elapsedRealtime()
+        } else {
+            saveProgress()
         }
     }
 
+    fun saveProgress() = saveProgressThen {}
+
     fun saveProgressThen(afterSave: () -> Unit) {
+        pendingSave?.cancel()
+        pendingSave = null
+        val now = android.os.SystemClock.elapsedRealtime()
+        val elapsed = if (readingStartedAtMillis > 0) now - readingStartedAtMillis else 0L
+        val seconds = elapsed / 1000
+        readingStartedAtMillis = if (readingActive) now - elapsed % 1000 else 0L
+        val snapshot = _state.value
         viewModelScope.launch {
-            persistProgress(_state.value)
-            persistReadingDuration()
+            saveLock.withLock {
+                persistProgress(snapshot)
+                if (seconds > 0 && snapshot.hasReadableContent && !snapshot.isLoading) {
+                    snapshot.book?.let { bookRepository.addReadingDuration(it.id, seconds) }
+                    val remote = snapshot.remoteBookId ?: snapshot.book?.remoteBookId
+                    if (remote != null) {
+                        serverRepository.addReadingTime(remote, seconds, snapshot.remoteVersionId)
+                    }
+                }
+            }
             afterSave()
         }
     }
 
     fun setFontScale(value: Float) {
-        viewModelScope.launch { readerSettingsStore.setFontScale(value) }
+        changeSettings({ copy(fontScale = value) }) {
+            readerSettingsStore.setFontScale(value)
+        }
     }
 
+
     fun setFontType(type: ReaderFontType) {
-        viewModelScope.launch { readerSettingsStore.setFontType(type) }
+        changeSettings({ copy(fontType = type) }) {
+            readerSettingsStore.setFontType(type)
+        }
     }
+
 
     fun importFonts(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -818,128 +998,143 @@ class ReaderViewModel(
             val results = withContext(Dispatchers.IO) { uris.map(::copyFontToPrivateStorage) }
             val imported = results.mapNotNull { it.getOrNull() }
             if (imported.isNotEmpty()) {
-                readerSettingsStore.addImportedFonts(imported)
+                val scoped = _state.value.isBookSpecific
+                readerSettingsStore.addImportedFonts(imported, select = !scoped)
+                if (scoped) selectImportedFont(imported.first())
             }
             val failedCount = results.count { it.isFailure }
             if (failedCount > 0) {
                 _state.update {
-                    it.copy(errorMessage = "字体导入完成：成功 ${imported.size} 个，失败 $failedCount 个")
+                    it.copy(notice = "字体导入完成：成功 ${imported.size} 个，失败 $failedCount 个")
                 }
             }
         }
     }
 
     fun selectImportedFont(font: ReaderImportedFont) {
-        viewModelScope.launch { readerSettingsStore.setCustomFont(font.name, font.path) }
+        changeSettings({
+            copy(fontType = ReaderFontType.CUSTOM, customFontName = font.name, customFontPath = font.path)
+        }) { readerSettingsStore.setCustomFont(font.name, font.path) }
     }
 
     fun setLineHeight(value: Float) {
-        viewModelScope.launch { readerSettingsStore.setLineHeight(value) }
+        changeSettings({ copy(lineHeight = value) }) {
+            readerSettingsStore.setLineHeight(value)
+        }
     }
+
 
     fun setTheme(theme: ReaderTheme) {
-        viewModelScope.launch { readerSettingsStore.setTheme(theme) }
+        changeSettings({ copy(theme = theme) }) {
+            readerSettingsStore.setTheme(theme)
+        }
     }
+
 
     fun setParagraphSpacing(spacing: ParagraphSpacing) {
-        viewModelScope.launch { readerSettingsStore.setParagraphSpacing(spacing) }
+        changeSettings({ copy(paragraphSpacing = spacing) }) {
+            readerSettingsStore.setParagraphSpacing(spacing)
+        }
     }
+
 
     fun setTextAlignment(alignment: TextAlignment) {
-        viewModelScope.launch { readerSettingsStore.setTextAlignment(alignment) }
+        changeSettings({ copy(textAlignment = alignment) }) {
+            readerSettingsStore.setTextAlignment(alignment)
+        }
     }
+
 
     fun setPageTurnMode(mode: PageTurnMode) {
-        viewModelScope.launch { readerSettingsStore.setPageTurnMode(mode) }
+        changeSettings({ copy(pageTurnMode = mode) }) {
+            readerSettingsStore.setPageTurnMode(mode)
+        }
     }
+
 
     fun setAutoBrightness(enabled: Boolean) {
-        viewModelScope.launch { readerSettingsStore.setAutoBrightness(enabled) }
+        changeSettings({ copy(autoBrightness = enabled) }) {
+            readerSettingsStore.setAutoBrightness(enabled)
+        }
     }
+
 
     fun setBrightness(value: Float) {
-        viewModelScope.launch { readerSettingsStore.setBrightness(value) }
+        changeSettings({ copy(brightness = value) }) {
+            readerSettingsStore.setBrightness(value)
+        }
     }
+
 
     fun setOrientationMode(mode: ReaderOrientationMode) {
-        viewModelScope.launch { readerSettingsStore.setOrientationMode(mode) }
+        changeSettings({ copy(orientationMode = mode) }) {
+            readerSettingsStore.setOrientationMode(mode)
+        }
     }
+
 
     fun setAutoPageIntervalSeconds(seconds: Int) {
-        viewModelScope.launch { readerSettingsStore.setAutoPageIntervalSeconds(seconds) }
+        changeSettings({ copy(autoPageIntervalSeconds = seconds) }) {
+            readerSettingsStore.setAutoPageIntervalSeconds(seconds)
+        }
     }
+
 
     fun setAutoScrollSpeed(speed: ReaderAutoScrollSpeed) {
-        viewModelScope.launch { readerSettingsStore.setAutoScrollSpeed(speed) }
+        changeSettings({ copy(autoScrollSpeed = speed) }) {
+            readerSettingsStore.setAutoScrollSpeed(speed)
+        }
     }
+
 
     fun setScreenAlwaysOn(enabled: Boolean) {
-        viewModelScope.launch { readerSettingsStore.setScreenAlwaysOn(enabled) }
+        changeSettings({ copy(screenAlwaysOn = enabled) }) {
+            readerSettingsStore.setScreenAlwaysOn(enabled)
+        }
     }
+
 
     fun setCompressTxtBlankLines(enabled: Boolean) {
-        viewModelScope.launch { readerSettingsStore.setCompressTxtBlankLines(enabled) }
+        changeSettings({ copy(compressTxtBlankLines = enabled) }) {
+            readerSettingsStore.setCompressTxtBlankLines(enabled)
+        }
     }
-    fun setMergeTxtShortLines(enabled: Boolean) { viewModelScope.launch { readerSettingsStore.setMergeTxtShortLines(enabled) } }
-    fun setIndentTxtParagraphs(enabled: Boolean) { viewModelScope.launch { readerSettingsStore.setIndentTxtParagraphs(enabled) } }
+
+    fun setMergeTxtShortLines(enabled: Boolean) {
+        changeSettings({ copy(mergeTxtShortLines = enabled) }) {
+            readerSettingsStore.setMergeTxtShortLines(enabled)
+        }
+    }
+
+    fun setIndentTxtParagraphs(enabled: Boolean) {
+        changeSettings({ copy(indentTxtParagraphs = enabled) }) {
+            readerSettingsStore.setIndentTxtParagraphs(enabled)
+        }
+    }
+
 
     fun setContentsStyle(style: ReaderContentsStyle) {
-        viewModelScope.launch { readerSettingsStore.setContentsStyle(style) }
+        changeSettings({ copy(contentsStyle = style) }) {
+            readerSettingsStore.setContentsStyle(style)
+        }
     }
+
 
     fun setShowContentsProgress(show: Boolean) {
-        viewModelScope.launch { readerSettingsStore.setShowContentsProgress(show) }
+        changeSettings({ copy(showContentsProgress = show) }) {
+            readerSettingsStore.setShowContentsProgress(show)
+        }
     }
+
 
     fun setBookSpecific(bookSpecific: Boolean) {
-        _state.update { it.copy(isBookSpecific = bookSpecific) }
-    }
-
-    fun enterSettingsPage() {
-        settingsSnapshot = _state.value.settings
-        _state.update { it.copy(hasSettingsDraft = true) }
-    }
-
-    fun confirmSettings() {
-        settingsSnapshot = null
-        _state.update { it.copy(hasSettingsDraft = false) }
-    }
-
-    fun cancelSettings() {
-        val snapshot = settingsSnapshot
-        settingsSnapshot = null
-        _state.update { it.copy(hasSettingsDraft = false) }
-        if (snapshot != null) {
-            viewModelScope.launch {
-                readerSettingsStore.setFontScale(snapshot.fontScale)
-                readerSettingsStore.setFontType(snapshot.fontType)
-                val customFontName = snapshot.customFontName
-                val customFontPath = snapshot.customFontPath
-                if (customFontName != null && customFontPath != null) {
-                    readerSettingsStore.setCustomFont(customFontName, customFontPath)
-                }
-                readerSettingsStore.setLineHeight(snapshot.lineHeight)
-                readerSettingsStore.setTheme(snapshot.theme)
-                readerSettingsStore.setParagraphSpacing(snapshot.paragraphSpacing)
-                readerSettingsStore.setTextAlignment(snapshot.textAlignment)
-                readerSettingsStore.setPageTurnMode(snapshot.pageTurnMode)
-                readerSettingsStore.setAutoBrightness(snapshot.autoBrightness)
-                readerSettingsStore.setBrightness(snapshot.brightness)
-                readerSettingsStore.setOrientationMode(snapshot.orientationMode)
-                readerSettingsStore.setAutoPageIntervalSeconds(snapshot.autoPageIntervalSeconds)
-                readerSettingsStore.setAutoScrollSpeed(snapshot.autoScrollSpeed)
-                readerSettingsStore.setScreenAlwaysOn(snapshot.screenAlwaysOn)
-                readerSettingsStore.setCompressTxtBlankLines(snapshot.compressTxtBlankLines)
-                readerSettingsStore.setMergeTxtShortLines(snapshot.mergeTxtShortLines)
-                readerSettingsStore.setIndentTxtParagraphs(snapshot.indentTxtParagraphs)
-                readerSettingsStore.setContentsStyle(snapshot.contentsStyle)
-                readerSettingsStore.setShowContentsProgress(snapshot.showContentsProgress)
-            }
-        }
+        if (_state.value.isBookSpecific == bookSpecific) return
+        saveOptions(if (bookSpecific) _state.value.settings else null)
     }
 
     fun resetSettings() {
         val defaults = ReaderSettings()
+        if (_state.value.isBookSpecific) return saveOptions(defaults)
         viewModelScope.launch {
             readerSettingsStore.setFontScale(defaults.fontScale)
             readerSettingsStore.setFontType(defaults.fontType)
@@ -1015,10 +1210,8 @@ class ReaderViewModel(
         }
         val linkedRemoteBookId = state.remoteBookId ?: state.book?.remoteBookId
         if (linkedRemoteBookId != null) {
-            val chapterLineCount = chapter?.content?.lineSequence()?.count()?.coerceAtLeast(1) ?: 1
-            val chapterProgress = ((state.currentLineIndex.toFloat() / chapterLineCount) * 100)
-                .toInt()
-                .coerceIn(0, 100)
+            val chapterProgress = ((percent * state.chapters.size - state.currentChapterIndex) * 100)
+                .toInt().coerceIn(0, 100)
             if (state.book != null) {
                 // 先持久化待同步进度，离线退出阅读不等待网络请求。
                 serverRepository.queueReadingProgress(
@@ -1043,35 +1236,31 @@ class ReaderViewModel(
         }
     }
 
-    private suspend fun persistReadingDuration() {
-        val startedAt = readingStartedAtMillis
-        val state = _state.value
-        if (startedAt == 0L || state.isLoading || !state.hasReadableContent) return
-        val seconds = ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)
-        state.book?.id?.let { bookRepository.addReadingDuration(it, seconds) }
-        (state.remoteBookId ?: state.book?.remoteBookId)?.let { remoteId ->
-            viewModelScope.launch {
-                serverRepository.addReadingTime(remoteId, seconds, state.remoteVersionId)
-            }
-        }
-        readingStartedAtMillis = System.currentTimeMillis()
-    }
-
     private fun applyContent(text: String) {
         val chapters = TextChapterParser.parse(text)
         applyChapters(chapters, fallbackText = text)
+    }
+
+    private suspend fun readEpub(file: File, progress: ReadingProgress?): EpubBookContent {
+        val parsed = withContext(Dispatchers.IO) {
+            runCatching { ReadiumEpubReader(appContext).parse(file, progress) }.getOrNull()
+        }
+        if (parsed != null && parsed.chapters.any { it.content.isNotBlank() || !it.imageUri.isNullOrBlank() }) {
+            epubFile = file
+            return parsed
+        }
+        // 全文解析使用另一套章节索引，不能再用 Readium 的章节号补载。
+        epubFile = null
+        return withContext(Dispatchers.IO) {
+            runCatching { EpubContentParser.parse(file.readBytes()) }.getOrNull() ?: parsed ?: EpubBookContent()
+        }
     }
 
     private suspend fun loadRemoteFile(bookId: Long, file: File, format: BookFormat) {
         val preferredHref = _state.value.remoteProgress?.chapterHref
         when (format) {
             BookFormat.EPUB -> {
-                var epub = runCatching { ReadiumEpubReader(appContext).parse(file, preferredHref) }.getOrNull()
-                if (epub == null || epub.chapters.isEmpty()) {
-                    epub = runCatching { EpubContentParser.parse(file.readBytes()) }.getOrNull()
-                        ?: epub
-                        ?: EpubBookContent()
-                }
+                val epub = readEpub(file, _state.value.remoteProgress)
                 applyChapters(epub.chapters, epub.fullText.takeIf { epub.chapters.isEmpty() })
             }
             BookFormat.PDF -> _state.update {
@@ -1295,7 +1484,7 @@ class ReaderViewModel(
             val state = _state.value
             val chapter = state.chapters.getOrNull(index) ?: return@forEach
             if (chapter.content.isNotBlank() || !chapter.imageUri.isNullOrBlank()) return@forEach
-            if (!loadingChapterIndexes.add(index)) return@forEach
+            if (!prefetching.add(index)) return@forEach
             viewModelScope.launch {
                 val loaded = loadStructuredChapter(index)
                 if (loaded != null) {
@@ -1305,7 +1494,7 @@ class ReaderViewModel(
                         })
                     }
                 }
-                loadingChapterIndexes.remove(index)
+                prefetching.remove(index)
             }
         }
     }
@@ -1344,7 +1533,7 @@ class ReaderViewModel(
             } ?: emptyList()
             _state.value = _state.value.copy(
                 loadedChapters = loaded,
-                chapters = emptyList(),
+                chapters = loaded,
                 currentChapterIndex = 0,
                 currentLineIndex = activeProgress?.lineIndex ?: 0,
                 currentScrollOffset = activeProgress?.scrollOffset ?: 0,
@@ -1359,7 +1548,7 @@ class ReaderViewModel(
             chapters = chapters,
             preferredHref = savedProgress?.chapterHref,
             preferredIndex = savedProgress?.chapterIndex,
-            preferredTitle = if (_state.value.isRemote) {
+            preferredTitle = if (_state.value.isRemote || _state.value.book?.remoteBookId != null) {
                 savedProgress?.chapterTitle?.ifBlank { null } ?: savedProgress?.chapterHref
             } else null
         )
@@ -1386,16 +1575,15 @@ class ReaderViewModel(
 
     private fun prefetchNextEpubChapter(afterIndex: Int) {
         val state = _state.value
-        val book = state.book ?: return
-        if (book.format != BookFormat.EPUB) return
+        if (epubFile == null) return
         val nextIndex = afterIndex + 1
         val nextChapter = state.chapters.getOrNull(nextIndex) ?: return
         if (nextChapter.content.isNotBlank() || !nextChapter.imageUri.isNullOrBlank()) return
-        if (!loadingChapterIndexes.add(nextIndex)) return
+        if (!prefetching.add(nextIndex)) return
 
         viewModelScope.launch {
             val loadedChapter = runCatching {
-                ReadiumEpubReader(appContext).parseChapter(File(book.uri), nextIndex)
+                ReadiumEpubReader(appContext).parseChapter(requireNotNull(epubFile), nextIndex)
             }.getOrNull()
             if (loadedChapter != null) {
                 val updatedChapters = _state.value.chapters.map {
@@ -1403,7 +1591,7 @@ class ReaderViewModel(
                 }
                 _state.update { it.copy(chapters = updatedChapters) }
             }
-            loadingChapterIndexes.remove(nextIndex)
+            prefetching.remove(nextIndex)
         }
     }
 

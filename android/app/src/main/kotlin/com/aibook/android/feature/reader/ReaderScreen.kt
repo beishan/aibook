@@ -99,7 +99,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import com.aibook.android.core.reader.ReaderProgressCalculator
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -181,21 +185,12 @@ private enum class ReaderPanel {
 private data class ReaderVisiblePosition(
     val chapterIndex: Int,
     val lineIndex: Int,
-    val scrollOffset: Int
+    val scrollOffset: Int,
+    val atEnd: Boolean
 )
 
 private data class HighlightDraft(val chapter: ReaderChapter, val lineIndex: Int, val text: String)
 
-private data class ReaderPageContent(
-    val chapterIndex: Int,
-    val startLineIndex: Int,
-    val endLineIndex: Int,
-    val title: String?,
-    val paragraphs: List<String>,
-    val imageUri: String? = null
-) {
-    val key: String get() = "page_${chapterIndex}_$startLineIndex"
-}
 
 @Composable
 fun ReaderScreen(
@@ -215,12 +210,23 @@ fun ReaderScreen(
     // 提升 scrollState 到此处，避免打开目录/设置后返回时丢失滚动位置
     val scrollState = rememberLazyListState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalView.current.context
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            viewModel.clearNotice()
+        }
+    }
 
     ReaderWindowEffects(settings = settings, autoPlaying = autoPlaying)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) autoPlaying = false
+            if (event == Lifecycle.Event.ON_STOP) {
+                autoPlaying = false
+                viewModel.setReadingActive(false)
+            }
+            if (event == Lifecycle.Event.ON_START) viewModel.setReadingActive(true)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -285,17 +291,14 @@ fun ReaderScreen(
                 viewModel = viewModel,
                 autoPlaying = autoPlaying,
                 onStartAutoPlay = {
-                    viewModel.confirmSettings()
                     autoPlaying = true
                     panel = ReaderPanel.None
                 },
                 onLockTouch = {
-                    viewModel.confirmSettings()
                     touchLocked = true
                     panel = ReaderPanel.None
                 },
                 onBack = {
-                    viewModel.confirmSettings()
                     panel = ReaderPanel.None
                 }
             )
@@ -326,6 +329,7 @@ fun ReaderScreen(
                 onToggleBookmark = viewModel::toggleBookmark,
                 onAddHighlight = viewModel::addHighlight,
                 onOpenHighlights = { panel = ReaderPanel.Highlights },
+                search = viewModel::search,
                 onOpenSearchMatch = viewModel::openSearchMatch,
                 onToggleQuickTheme = {
                     viewModel.setTheme(if (settings.theme == ReaderTheme.DARK) ReaderTheme.LIGHT else ReaderTheme.DARK)
@@ -385,10 +389,11 @@ private fun ReaderMainPage(
     onToggleBookmark: () -> Unit,
     onAddHighlight: (ReaderChapter, Int, String, String?, Long) -> Unit,
     onOpenHighlights: () -> Unit,
+    search: suspend (String) -> List<ReaderSearchMatch>,
     onOpenSearchMatch: (ReaderSearchMatch) -> Unit,
     onToggleQuickTheme: () -> Unit,
     onSelectChapter: (Int) -> Unit,
-    onReadingPositionChanged: (Int, Int, Int) -> Unit,
+    onReadingPositionChanged: (Int, Int, Int, Int, Boolean, Int) -> Unit,
     touchLocked: Boolean,
     autoPlaying: Boolean,
     onUnlockTouch: () -> Unit,
@@ -411,8 +416,20 @@ private fun ReaderMainPage(
     var searchQuery by remember(state.book?.id) { mutableStateOf("") }
     var searchMatchIndex by remember(state.book?.id) { mutableStateOf(-1) }
     var highlightDraft by remember { mutableStateOf<HighlightDraft?>(null) }
-    val searchMatches = remember(state.chapters, searchQuery) {
-        ReaderSearchCatalog.find(state.chapters, searchQuery)
+    var searchMatches by remember { mutableStateOf(emptyList<ReaderSearchMatch>()) }
+    var searching by remember { mutableStateOf(false) }
+    LaunchedEffect(searchVisible, searchQuery, settings.compressTxtBlankLines, settings.mergeTxtShortLines) {
+        searchMatches = emptyList()
+        searchMatchIndex = -1
+        searching = searchVisible && searchQuery.isNotBlank()
+        if (searching) {
+            delay(400)
+            try {
+                searchMatches = search(searchQuery.trim())
+            } finally {
+                searching = false
+            }
+        }
     }
 
     var restoredInitialPosition by remember(state.book?.id, state.remoteBookId) { mutableStateOf(false) }
@@ -435,31 +452,26 @@ private fun ReaderMainPage(
             if (!ReaderChapterWindow.shouldNavigateToPage(restoredInitialPosition, appliedChapterNavigationId, navigationId)) {
                 return@LaunchedEffect
             }
-            val restore = !restoredInitialPosition && navigationId == appliedChapterNavigationId
-            val targetItem = if (restore && (state.currentLineIndex > 0 || state.currentScrollOffset > 0)) {
-                state.currentLineIndex + 1
-            } else {
-                0
+            val target = state.currentChapterIndex
+            val preceding = state.loadedChapters.takeWhile { it.index != target }
+            val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
+            val start = preceding.sumOf { chapter ->
+                1 + (if (chapter.imageUri != null) 1 else 0) +
+                    ReaderSearchCatalog.paragraphs(chapter, settings, isTxt).size
             }
-            val targetOffset = if (restore) state.currentScrollOffset else 0
-            val firstChapterIndex = state.loadedChapters.first().index
-            snapshotFlow {
-                scrollState.layoutInfo.visibleItemsInfo.any {
-                    ReaderChapterWindow.positionForItemKey(it.key)?.first == firstChapterIndex
-                }
-            }.first { it }
-            scrollState.scrollToItem(targetItem.coerceAtLeast(0), targetOffset.coerceAtLeast(0))
+            val paragraph = state.currentLineIndex > 0 || state.currentScrollOffset > 0 ||
+                state.bookmarkNavigation?.chapterIndex == target
+            val targetItem = if (paragraph) {
+                start + 1 + state.currentLineIndex +
+                    (if (state.chapters.getOrNull(target)?.imageUri != null) 1 else 0)
+            } else start
+            snapshotFlow { scrollState.layoutInfo.totalItemsCount }.first { it > 0 }
+            scrollState.scrollToItem(targetItem, state.currentScrollOffset.coerceAtLeast(0))
             restoredInitialPosition = true
             appliedChapterNavigationId = navigationId
         }
     }
 
-    LaunchedEffect(state.bookmarkNavigation?.requestId) {
-        val request = state.bookmarkNavigation ?: return@LaunchedEffect
-        if (!settings.pageTurnMode.usesPagedReading()) {
-            scrollState.scrollToItem((request.lineIndex + 1).coerceAtLeast(0), request.scrollOffset.coerceAtLeast(0))
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -484,7 +496,7 @@ private fun ReaderMainPage(
                     modifier = Modifier.align(Alignment.Center),
                     color = DesignTokens.Accent
                 )
-                state.errorMessage != null -> Text(
+                state.errorMessage != null && !state.hasReadableContent -> Text(
                     text = state.errorMessage,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -574,6 +586,7 @@ private fun ReaderMainPage(
                 if (searchVisible) {
                     ReaderSearchBar(
                         query = searchQuery,
+                        searching = searching,
                         matchCount = searchMatches.size,
                         matchIndex = searchMatchIndex,
                         colors = colors,
@@ -618,7 +631,7 @@ private fun ReaderMainPage(
                     onOpenContents = onOpenContents,
                     onOpenSettings = onOpenSettings,
                     onOpenTheme = onOpenTheme,
-                    isFavorite = state.book?.favorite ?: false,
+                    isFavorite = state.remoteFavorite ?: state.book?.favorite ?: false,
                     onToggleFavorite = onToggleFavorite,
                     quickThemeLabel = if (settings.theme == ReaderTheme.DARK) "亮色" else "暗色",
                     onToggleQuickTheme = {
@@ -774,6 +787,7 @@ private fun ReaderTopBar(
 @Composable
 private fun ReaderSearchBar(
     query: String,
+    searching: Boolean,
     matchCount: Int,
     matchIndex: Int,
     colors: ReaderPalette,
@@ -798,7 +812,7 @@ private fun ReaderSearchBar(
             placeholder = { Text("搜索书内内容") }
         )
         Text(
-            text = if (query.isBlank()) "" else "${if (matchIndex !in 0 until matchCount) 0 else matchIndex + 1}/$matchCount",
+            text = if (searching) "搜索中" else if (query.isBlank()) "" else "${if (matchIndex !in 0 until matchCount) 0 else matchIndex + 1}/$matchCount",
             color = colors.muted,
             modifier = Modifier.padding(start = 8.dp)
         )
@@ -823,7 +837,7 @@ private fun ReaderTextContent(
     foreground: Color,
     onLoadNextChapter: () -> Unit,
     onLoadPreviousChapter: () -> Unit,
-    onReadingPositionChanged: (Int, Int, Int) -> Unit,
+    onReadingPositionChanged: (Int, Int, Int, Int, Boolean, Int) -> Unit,
     touchLocked: Boolean,
     autoPlaying: Boolean,
     onAutoPlayStopped: () -> Unit,
@@ -833,12 +847,8 @@ private fun ReaderTextContent(
     val loadedChapters = state.loadedChapters
     val chapterParagraphs = remember(loadedChapters, state.book?.format, settings.compressTxtBlankLines, settings.mergeTxtShortLines) {
         loadedChapters.map { chapter ->
-            val paragraphs = if (state.book?.format == BookFormat.TXT) {
-                TxtParagraphNormalizer.normalize(chapter.content, settings.compressTxtBlankLines).let { if (settings.mergeTxtShortLines) TxtParagraphNormalizer.mergeHardWrappedLines(it) else it }
-            } else {
-                chapter.content.split("\n").filter { it.isNotBlank() }
-            }
-            chapter to paragraphs
+            val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
+            chapter to ReaderSearchCatalog.paragraphs(chapter, settings, isTxt)
         }
     }
     val fontFamily = rememberReaderFontFamily(settings)
@@ -855,6 +865,7 @@ private fun ReaderTextContent(
             touchLocked = touchLocked,
             autoPlaying = autoPlaying,
             onAutoPlayStopped = onAutoPlayStopped,
+            onParagraphLongPress = onParagraphLongPress,
             onMenuTap = onParagraphTap
         )
         return
@@ -910,7 +921,7 @@ private fun ReaderTextContent(
     }
 
     // 追踪当前所在章节与章节内行号
-    LaunchedEffect(scrollState, loadedChapters, positionReady) {
+    LaunchedEffect(scrollState, chapterParagraphs, positionReady) {
         if (!positionReady) return@LaunchedEffect
         snapshotFlow {
             val position = ReaderChapterWindow.positionForItemKey(
@@ -921,12 +932,17 @@ private fun ReaderTextContent(
                     ReaderVisiblePosition(
                         chapterIndex = chapterIndex,
                         lineIndex = lineIndex,
-                        scrollOffset = scrollState.firstVisibleItemScrollOffset
+                        scrollOffset = scrollState.firstVisibleItemScrollOffset,
+                        atEnd = !scrollState.canScrollForward && chapterIndex == state.chapters.lastIndex
                     )
                 }
         }.distinctUntilChanged().collect { position ->
             if (position != null) {
-                onReadingPositionChanged(position.chapterIndex, position.lineIndex, position.scrollOffset)
+                val lines = chapterParagraphs.firstOrNull { it.first.index == position.chapterIndex }
+                    ?.second?.size ?: 1
+                onReadingPositionChanged(
+                    position.chapterIndex, position.lineIndex, position.scrollOffset, lines, position.atEnd, position.lineIndex
+                )
             }
         }
     }
@@ -1008,355 +1024,351 @@ private fun ReaderPagedContent(
     chapterParagraphs: List<Pair<ReaderChapter, List<String>>>,
     onLoadNextChapter: () -> Unit,
     onLoadPreviousChapter: () -> Unit,
-    onReadingPositionChanged: (Int, Int, Int) -> Unit,
+    onReadingPositionChanged: (Int, Int, Int, Int, Boolean, Int) -> Unit,
     touchLocked: Boolean,
     autoPlaying: Boolean,
     onAutoPlayStopped: () -> Unit,
+    onParagraphLongPress: (ReaderChapter, Int, String) -> Unit,
     onMenuTap: () -> Unit
 ) {
-    val pages = remember(
-        chapterParagraphs,
-        settings.fontScale,
-        settings.lineHeight,
-        settings.paragraphSpacing,
-        settings.fontType,
-        settings.customFontPath
-    ) {
-        buildReaderPages(chapterParagraphs, settings)
-    }
     val fontFamily = rememberReaderFontFamily(settings)
-    val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
-    val ripple = settings.pageTurnMode == PageTurnMode.RIPPLE
-    val options = if (ripple) currentRippleOptions() else null
-    val timing = remember(options?.speedPercent) { options?.let(::RippleTiming) }
-    val scope = rememberCoroutineScope()
-    var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
-    val layoutKey = listOf(settings.fontScale, settings.lineHeight, settings.paragraphSpacing, settings.fontType, settings.customFontPath, settings.textAlignment, LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.screenHeightDp)
-    var restoredInitialPage by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode, layoutKey) {
-        mutableStateOf(false)
-    }
-    var appliedNavigationId by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode) {
-        mutableStateOf(state.chapterWindowNavigation?.requestId)
-    }
-
-    // 窗口预加载改变页数时保留位置，仅初次打开或明确导航请求才主动定位。
-    LaunchedEffect(pages, state.chapterWindowNavigation?.requestId, settings.pageTurnMode, layoutKey) {
-        if (pages.isEmpty()) return@LaunchedEffect
-        val requestId = state.chapterWindowNavigation?.requestId
-        val navigation = state.chapterWindowNavigation?.takeIf { it.requestId != appliedNavigationId }
-        if (!ReaderChapterWindow.shouldNavigateToPage(
-                initialized = restoredInitialPage,
-                appliedRequestId = appliedNavigationId,
-                requestId = requestId
-            )
-        ) return@LaunchedEffect
-
-        val targetChapterIndex = navigation?.chapterIndex ?: state.currentChapterIndex
-        val targetLineIndex = navigation?.lineIndex ?: state.currentLineIndex
-        val targetPage = pages.indexOfFirst {
-            it.chapterIndex == targetChapterIndex && targetLineIndex in it.startLineIndex..it.endLineIndex
-        }.takeIf { it >= 0 }
-            ?: pages.indexOfFirst { it.chapterIndex == targetChapterIndex }.takeIf { it >= 0 }
-            ?: return@LaunchedEffect
-        pagerState.scrollToPage(targetPage)
-        appliedNavigationId = requestId
-        restoredInitialPage = true
-    }
-
-    LaunchedEffect(
-        ripple,
-        pagerState,
-        pages,
-        restoredInitialPage,
-        appliedNavigationId,
-        state.chapterWindowNavigation?.requestId
-    ) {
-        snapshotFlow {
-            // 使用布局实际显示的页键，避免窗口前插后旧页码被当作前几章。
-            pagerState.layoutInfo.visiblePagesInfo
-                .firstOrNull {
-                    it.index == (if (ripple) pagerState.settledPage else pagerState.currentPage)
-                }?.key
-        }.distinctUntilChanged().collect { pageKey ->
-            if (!restoredInitialPage || appliedNavigationId != state.chapterWindowNavigation?.requestId) {
-                return@collect
-            }
-            val pageIndex = pages.indexOfFirst { it.key == pageKey }
-            val page = pages.getOrNull(pageIndex) ?: return@collect
-            onReadingPositionChanged(page.chapterIndex, page.startLineIndex, 0)
-            if (pageIndex <= 1) onLoadPreviousChapter()
-            if (pageIndex >= pages.size - 2) onLoadNextChapter()
-        }
-    }
-
-    LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds, timing) {
-        if (!autoPlaying || pages.isEmpty()) return@LaunchedEffect
-        while (true) {
-            delay(ReaderAutoPlayPolicy.pageDelayMillis(settings.autoPageIntervalSeconds))
-            val nextPage = pagerState.currentPage + 1
-            if (nextPage < pages.size) {
-                if (ripple) {
-                    touch = null
-                    pagerState.animateScrollToPage(nextPage, animationSpec = requireNotNull(timing).turn)
-                } else {
-                    pagerState.animateScrollToPage(nextPage)
-                }
-            } else {
-                val lastLoadedChapter = state.loadedChapters.lastOrNull()?.index ?: -1
-                if (lastLoadedChapter < state.chapters.lastIndex) {
-                    onLoadNextChapter()
-                    delay(300)
-                } else {
-                    onAutoPlayStopped()
-                    break
-                }
-            }
-        }
-    }
-
-    if (pages.isEmpty()) {
-        Text(
-            text = "暂无可阅读内容",
-            modifier = Modifier.fillMaxSize().padding(38.dp),
-            color = foreground
-        )
-        return
-    }
-
-    val rippleGestures = if (ripple && !touchLocked && !autoPlaying) {
-        Modifier.pointerInput(pagerState) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (!pagerState.isScrollInProgress) touch = down.position
-            }
-        }.pointerInput(pagerState, pages.size, timing) {
-            detectTapGestures { point ->
-                val step = when {
-                    point.x < size.width / 3f -> -1
-                    point.x > size.width * 2f / 3f -> 1
-                    else -> 0
-                }
-                val target = pagerState.currentPage + step
-                if (step == 0) {
-                    onMenuTap()
-                } else if (!pagerState.isScrollInProgress && target in pages.indices) {
-                    scope.launch {
-                        pagerState.animateScrollToPage(target, animationSpec = requireNotNull(timing).turn)
-                    }
-                }
-            }
-        }
-    } else Modifier
-
-    HorizontalPager(
-        state = pagerState,
-        flingBehavior = if (ripple) {
-            PagerDefaults.flingBehavior(
-                state = pagerState,
-                snapAnimationSpec = requireNotNull(timing).release
-            )
-        } else {
-            PagerDefaults.flingBehavior(state = pagerState)
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .then(rippleGestures)
-            .pointerInput(autoPlaying) {
-                if (autoPlaying) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        onAutoPlayStopped()
-                    }
-                }
-            },
-        key = { pages[it].key },
-        beyondViewportPageCount = 1,
-        userScrollEnabled = !touchLocked
-    ) { pageIndex ->
-        val page = pages.getOrNull(pageIndex) ?: return@HorizontalPager
-        val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
-        val transform = PageTurnVisuals.transform(settings.pageTurnMode, pageOffset)
-        val configuration = LocalConfiguration.current
-        val horizontalPadding = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            ((configuration.screenWidthDp - 760) / 2).coerceAtLeast(16).dp
-        } else 16.dp
-        val verticalPadding = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 24.dp else 48.dp
-        @Composable
-        fun PageBody(page: ReaderPageContent, modifier: Modifier) {
-            Column(
-                modifier = modifier
-                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
-            ) {
-                if (page.title != null) {
-                    Text(
-                        text = page.title,
-                        color = foreground,
-                        fontSize = 34.sp,
-                        lineHeight = 44.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = fontFamily
-                    )
-                }
-                if (page.imageUri != null) {
-                    ReaderChapterImage(
-                        imageUri = page.imageUri,
-                        title = page.title ?: "",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                page.paragraphs.forEach { paragraph ->
-                    Text(
-                        text = paragraph,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = foreground,
-                        fontSize = (19 * settings.fontScale).sp,
-                        lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
-                        fontFamily = fontFamily,
-                        letterSpacing = 0.sp,
-                        style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT)
-                    )
-                }
-            }
-        }
-
-        if (ripple) {
-            // Keep both pages in one stationary layer even when currentPage switches halfway.
-            val anchor = pagerState.settledPage
-            if (pageIndex != anchor) return@HorizontalPager
-            val turn = pageOffset.coerceIn(-1f, 1f)
-            val next = pages.getOrNull(anchor + if (turn < 0f) -1 else 1)
-            val paper = readerColors(settings.theme).background
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                Modifier.fillMaxSize().graphicsLayer { translationX = size.width * pageOffset }
-            ) {
-                val width = constraints.maxWidth.toFloat()
-                val height = constraints.maxHeight.toFloat()
-                val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
-                val frame = rippleFrame(width, height, origin.x, origin.y, turn, requireNotNull(options).count)
-                val active = next != null && turn != 0f
-                val base = if (active) rippleLayer(frame, false) else Modifier
-                PageBody(page, base.fillMaxSize().background(paper))
-                if (active) {
-                    PageBody(next, rippleLayer(frame, true).fillMaxSize().background(paper))
-                }
-            }
-            return@HorizontalPager
-        }
-
-        PageBody(
-            page,
-            Modifier
-                .fillMaxSize()
-                .zIndex(transform.zIndex)
-                .graphicsLayer {
-                    alpha = transform.alpha
-                    scaleX = transform.scale
-                    scaleY = transform.scale
-                    translationX = size.width * transform.translationXMultiplier
-                    rotationY = transform.rotationY
-                    cameraDistance = 10f * density
-                    transformOrigin = TransformOrigin(
-                        pivotFractionX = transform.pivotFractionX,
-                        pivotFractionY = 0.5f
-                    )
-                }
-                .drawWithContent {
-                    drawContent()
-                    if (settings.pageTurnMode == PageTurnMode.SIMULATION) {
-                        val shadow = transform.shadowAlpha.coerceIn(0f, 0.5f)
-                        val highlight = transform.highlightAlpha.coerceIn(0f, 0.35f)
-                        if (shadow > 0f || highlight > 0f) {
-                            val hingeAtStart = transform.pivotFractionX == 0f
-                            drawRect(
-                                brush = if (hingeAtStart) {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color.Black.copy(alpha = shadow),
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = highlight)
-                                        ),
-                                        startX = 0f,
-                                        endX = size.width
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = highlight),
-                                            Color.Transparent,
-                                            Color.Black.copy(alpha = shadow)
-                                        ),
-                                        startX = 0f,
-                                        endX = size.width
-                                    )
-                                }
+    val measurer = rememberTextMeasurer()
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val horizontalPadding = if (landscape) {
+        ((configuration.screenWidthDp - 760) / 2).coerceAtLeast(16).dp
+    } else 16.dp
+    val verticalPadding = if (landscape) 24.dp else 48.dp
+    val gap = paragraphGap(settings.paragraphSpacing)
+    val titleStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+        fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, fontFamily = fontFamily
+    )
+    val isTxt = state.book?.format == BookFormat.TXT || state.remoteFormat == "txt"
+    val bodyStyle = readerBodyStyle(settings, isTxt).copy(
+        fontSize = (19 * settings.fontScale).sp,
+        lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
+        fontFamily = fontFamily,
+        letterSpacing = 0.sp
+    )
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val width = constraints.maxWidth - with(density) { horizontalPadding.roundToPx() } * 2
+        val height = constraints.maxHeight - with(density) { verticalPadding.roundToPx() } * 2
+        val gapPx = with(density) { gap.roundToPx() }
+        val bounds = Constraints(maxWidth = width.coerceAtLeast(1))
+        val pages = chapterParagraphs.flatMap { (chapter, paragraphs) ->
+            androidx.compose.runtime.key(chapter.index) {
+                remember(chapter, paragraphs, bounds, height, gapPx, bodyStyle, titleStyle, measurer) {
+                    paginateChapter(
+                        chapter.index, chapter.title, chapter.imageUri, paragraphs, height, gapPx,
+                        measurer.measure(chapter.title, titleStyle, constraints = bounds).size.height
+                    ) { text ->
+                        val layout = measurer.measure(text, bodyStyle, constraints = bounds)
+                        List(layout.lineCount) { row ->
+                            MeasuredLine(
+                                layout.getLineEnd(row),
+                                kotlin.math.ceil(layout.getLineBottom(row)).toInt()
                             )
                         }
                     }
                 }
-        )
-    }
-}
-
-private fun buildReaderPages(
-    chapterParagraphs: List<Pair<ReaderChapter, List<String>>>,
-    settings: ReaderSettings
-): List<ReaderPageContent> {
-    val charBudget = (760 / (settings.fontScale * settings.lineHeight))
-        .toInt()
-        .coerceIn(260, 920)
-    val pages = mutableListOf<ReaderPageContent>()
-
-    chapterParagraphs.forEach { (chapter, paragraphs) ->
-        if (paragraphs.isEmpty()) {
-            pages += ReaderPageContent(
-                chapterIndex = chapter.index,
-                startLineIndex = 0,
-                endLineIndex = 0,
-                title = chapter.title,
-                paragraphs = emptyList(),
-                imageUri = chapter.imageUri
-            )
-            return@forEach
-        }
-
-        var title: String? = chapter.title
-        var startLineIndex = 0
-        var charCount = 0
-        val pageParagraphs = mutableListOf<String>()
-
-        fun flush(endLineIndex: Int) {
-            pages += ReaderPageContent(
-                chapterIndex = chapter.index,
-                startLineIndex = startLineIndex,
-                endLineIndex = endLineIndex.coerceAtLeast(startLineIndex),
-                title = title,
-                paragraphs = pageParagraphs.toList(),
-                imageUri = if (title != null) chapter.imageUri else null
-            )
-            title = null
-            pageParagraphs.clear()
-            charCount = 0
-        }
-
-        paragraphs.forEachIndexed { lineIndex, paragraph ->
-            if (pageParagraphs.isNotEmpty() && charCount + paragraph.length > charBudget) {
-                flush(lineIndex - 1)
-                startLineIndex = lineIndex
             }
-            if (pageParagraphs.isEmpty()) {
-                startLineIndex = lineIndex
-            }
-            pageParagraphs += paragraph
-            charCount += paragraph.length
+        }
+        val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
+        val ripple = settings.pageTurnMode == PageTurnMode.RIPPLE
+        val options = if (ripple) currentRippleOptions() else null
+        val timing = remember(options?.speedPercent) { options?.let(::RippleTiming) }
+        val scope = rememberCoroutineScope()
+        var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
+        val layoutKey = listOf(width, height, gapPx, bodyStyle, titleStyle, density)
+        var restoredInitialPage by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode, layoutKey) {
+            mutableStateOf(false)
+        }
+        var appliedNavigationId by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode) {
+            mutableStateOf(state.chapterWindowNavigation?.requestId)
         }
 
-        if (pageParagraphs.isNotEmpty()) {
-            flush(paragraphs.lastIndex)
+        // 窗口预加载改变页数时保留位置，仅初次打开或明确导航请求才主动定位。
+        LaunchedEffect(pages, state.chapterWindowNavigation?.requestId, settings.pageTurnMode, layoutKey) {
+            if (pages.isEmpty()) return@LaunchedEffect
+            val requestId = state.chapterWindowNavigation?.requestId
+            val navigation = state.chapterWindowNavigation?.takeIf { it.requestId != appliedNavigationId }
+            if (!ReaderChapterWindow.shouldNavigateToPage(
+                    initialized = restoredInitialPage,
+                    appliedRequestId = appliedNavigationId,
+                    requestId = requestId
+                )
+            ) return@LaunchedEffect
+
+            val targetChapterIndex = navigation?.chapterIndex ?: state.currentChapterIndex
+            val targetLineIndex = navigation?.lineIndex ?: state.currentLineIndex
+            val targetOffset = state.currentScrollOffset
+            val firstPage = pages.indexOfFirst { it.chapterIndex == targetChapterIndex }
+            val targetPage = if (targetLineIndex == 0 && targetOffset == 0 && firstPage >= 0) firstPage
+            else pages.indexOfLast {
+                it.chapterIndex == targetChapterIndex && targetLineIndex in it.startLineIndex..it.endLineIndex &&
+                    (targetLineIndex > it.startLineIndex || it.offset <= targetOffset) &&
+                    it.fragments.isNotEmpty()
+            }.takeIf { it >= 0 }
+                ?: pages.indexOfFirst { it.chapterIndex == targetChapterIndex }.takeIf { it >= 0 }
+                ?: return@LaunchedEffect
+            pagerState.scrollToPage(targetPage)
+            appliedNavigationId = requestId
+            restoredInitialPage = true
+        }
+
+        LaunchedEffect(
+            ripple,
+            pagerState,
+            pages,
+            restoredInitialPage,
+            appliedNavigationId,
+            state.chapterWindowNavigation?.requestId
+        ) {
+            snapshotFlow {
+                // 使用布局实际显示的页键，避免窗口前插后旧页码被当作前几章。
+                pagerState.layoutInfo.visiblePagesInfo
+                    .firstOrNull {
+                        it.index == (if (ripple) pagerState.settledPage else pagerState.currentPage)
+                    }?.key
+            }.distinctUntilChanged().collect { pageKey ->
+                if (!restoredInitialPage || appliedNavigationId != state.chapterWindowNavigation?.requestId) {
+                    return@collect
+                }
+                val pageIndex = pages.indexOfFirst { it.key == pageKey }
+                val page = pages.getOrNull(pageIndex) ?: return@collect
+                val firstPage = pages.indexOfFirst { it.chapterIndex == page.chapterIndex }
+                val lastPage = pages.indexOfLast { it.chapterIndex == page.chapterIndex }
+                onReadingPositionChanged(
+                    page.chapterIndex, page.startLineIndex, page.offset, lastPage - firstPage + 1,
+                    pageIndex == pages.lastIndex && page.chapterIndex == state.chapters.lastIndex,
+                    pageIndex - firstPage
+                )
+                if (pageIndex <= 1) onLoadPreviousChapter()
+                if (pageIndex >= pages.size - 2) onLoadNextChapter()
+            }
+        }
+
+        LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds, timing) {
+            if (!autoPlaying || pages.isEmpty()) return@LaunchedEffect
+            while (true) {
+                delay(ReaderAutoPlayPolicy.pageDelayMillis(settings.autoPageIntervalSeconds))
+                val nextPage = pagerState.currentPage + 1
+                if (nextPage < pages.size) {
+                    if (ripple) {
+                        touch = null
+                        pagerState.animateScrollToPage(nextPage, animationSpec = requireNotNull(timing).turn)
+                    } else {
+                        pagerState.animateScrollToPage(nextPage)
+                    }
+                } else {
+                    val lastLoadedChapter = state.loadedChapters.lastOrNull()?.index ?: -1
+                    if (lastLoadedChapter < state.chapters.lastIndex) {
+                        onLoadNextChapter()
+                        delay(300)
+                    } else {
+                        onAutoPlayStopped()
+                        break
+                    }
+                }
+            }
+        }
+
+        if (pages.isEmpty()) {
+            Text(
+                text = "暂无可阅读内容",
+                modifier = Modifier.fillMaxSize().padding(38.dp),
+                color = foreground
+            )
+            return@BoxWithConstraints
+        }
+
+        val rippleGestures = if (ripple && !touchLocked && !autoPlaying) {
+            Modifier.pointerInput(pagerState) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!pagerState.isScrollInProgress) touch = down.position
+                }
+            }.pointerInput(pagerState, pages.size, timing) {
+                detectTapGestures { point ->
+                    val step = when {
+                        point.x < size.width / 3f -> -1
+                        point.x > size.width * 2f / 3f -> 1
+                        else -> 0
+                    }
+                    val target = pagerState.currentPage + step
+                    if (step == 0) {
+                        onMenuTap()
+                    } else if (!pagerState.isScrollInProgress && target in pages.indices) {
+                        scope.launch {
+                            pagerState.animateScrollToPage(target, animationSpec = requireNotNull(timing).turn)
+                        }
+                    }
+                }
+            }
+        } else Modifier
+
+        HorizontalPager(
+            state = pagerState,
+            flingBehavior = if (ripple) {
+                PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = requireNotNull(timing).release
+                )
+            } else {
+                PagerDefaults.flingBehavior(state = pagerState)
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .then(rippleGestures)
+                .pointerInput(autoPlaying) {
+                    if (autoPlaying) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            onAutoPlayStopped()
+                        }
+                    }
+                },
+            key = { pages[it].key },
+            beyondViewportPageCount = 1,
+            userScrollEnabled = !touchLocked
+        ) { pageIndex ->
+            val page = pages.getOrNull(pageIndex) ?: return@HorizontalPager
+            val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+            val transform = PageTurnVisuals.transform(settings.pageTurnMode, pageOffset)
+            @Composable
+            fun PageBody(page: ReaderPageContent, modifier: Modifier) {
+                Column(
+                    modifier = modifier
+                        .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+                        .verticalScroll(rememberScrollState(), enabled = !touchLocked),
+                    verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
+                ) {
+                    if (page.title != null) {
+                        Text(
+                            text = page.title,
+                            color = foreground,
+                            fontSize = 34.sp,
+                            lineHeight = 44.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = fontFamily
+                        )
+                    }
+                    if (page.imageUri != null) {
+                        ReaderChapterImage(
+                            imageUri = page.imageUri,
+                            title = page.title ?: "",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    page.fragments.forEach { fragment ->
+                        val highlight = state.highlights.firstOrNull {
+                            it.chapterIndex == page.chapterIndex && it.lineIndex == fragment.line
+                        }
+                        val chapter = chapterParagraphs.first { it.first.index == page.chapterIndex }
+                        val press = if (touchLocked) Modifier else Modifier.pointerInput(page.key, fragment) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val held = awaitLongPressOrCancellation(down.id)
+                                if (held != null) {
+                                    held.consume()
+                                    onParagraphLongPress(chapter.first, fragment.line, chapter.second[fragment.line])
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                        }
+                        Text(
+                            text = fragment.text,
+                            modifier = Modifier.fillMaxWidth()
+                                .background(highlight?.let { Color(it.color) } ?: Color.Transparent)
+                                .then(press),
+                            color = foreground,
+                            style = if (fragment.offset == 0) bodyStyle else bodyStyle.copy(textIndent = TextIndent.None)
+                        )
+                    }
+                }
+            }
+
+            if (ripple) {
+                // Keep both pages in one stationary layer even when currentPage switches halfway.
+                val anchor = pagerState.settledPage
+                if (pageIndex != anchor) return@HorizontalPager
+                val turn = pageOffset.coerceIn(-1f, 1f)
+                val next = pages.getOrNull(anchor + if (turn < 0f) -1 else 1)
+                val paper = readerColors(settings.theme).background
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.fillMaxSize().graphicsLayer { translationX = size.width * pageOffset }
+                ) {
+                    val width = constraints.maxWidth.toFloat()
+                    val height = constraints.maxHeight.toFloat()
+                    val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
+                    val frame = rippleFrame(width, height, origin.x, origin.y, turn, requireNotNull(options).count)
+                    val active = next != null && turn != 0f
+                    val base = if (active) rippleLayer(frame, false) else Modifier
+                    PageBody(page, base.fillMaxSize().background(paper))
+                    if (active) {
+                        PageBody(next, rippleLayer(frame, true).fillMaxSize().background(paper))
+                    }
+                }
+                return@HorizontalPager
+            }
+
+            PageBody(
+                page,
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(transform.zIndex)
+                    .graphicsLayer {
+                        alpha = transform.alpha
+                        scaleX = transform.scale
+                        scaleY = transform.scale
+                        translationX = size.width * transform.translationXMultiplier
+                        rotationY = transform.rotationY
+                        cameraDistance = 10f * density.density
+                        transformOrigin = TransformOrigin(
+                            pivotFractionX = transform.pivotFractionX,
+                            pivotFractionY = 0.5f
+                        )
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        if (settings.pageTurnMode == PageTurnMode.SIMULATION) {
+                            val shadow = transform.shadowAlpha.coerceIn(0f, 0.5f)
+                            val highlight = transform.highlightAlpha.coerceIn(0f, 0.35f)
+                            if (shadow > 0f || highlight > 0f) {
+                                val hingeAtStart = transform.pivotFractionX == 0f
+                                drawRect(
+                                    brush = if (hingeAtStart) {
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = shadow),
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = highlight)
+                                            ),
+                                            startX = 0f,
+                                            endX = size.width
+                                        )
+                                    } else {
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = highlight),
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = shadow)
+                                            ),
+                                            startX = 0f,
+                                            endX = size.width
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+            )
         }
     }
-
-    return pages
 }
 
 private fun paragraphGap(spacing: ParagraphSpacing) = when (spacing) {
@@ -1436,7 +1448,7 @@ private fun ReaderBottomBar(
                 onValueChange = onProgressChange,
                 onValueChangeFinished = {
                     if (totalChapters > 0) {
-                        onSelectChapter((progress * (totalChapters - 1)).toInt())
+                        onSelectChapter(ReaderProgressCalculator.chapterAt(progress, totalChapters))
                     }
                 },
                 modifier = Modifier
@@ -2176,7 +2188,6 @@ private fun ReadingSettingsPage(
         }
     }
 
-    LaunchedEffect(Unit) { viewModel.enterSettingsPage() }
 
     Column(
         modifier = Modifier
@@ -2388,69 +2399,12 @@ private fun ScopeToggle(
     isBookSpecific: Boolean,
     onScopeChange: (Boolean) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, DesignTokens.Hairline),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("设置范围", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier
-                    .height(40.dp)
-                    .background(Color(0xFFF3F1EF), RoundedCornerShape(12.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .fillMaxHeight()
-                        .background(
-                            if (!isBookSpecific) Color.White else Color.Transparent,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .then(
-                            if (!isBookSpecific) Modifier.border(1.dp, DesignTokens.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            else Modifier
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onScopeChange(false) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("全局默认", color = if (!isBookSpecific) DesignTokens.Accent else DesignTokens.SoftText)
-                }
-                Box(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .fillMaxHeight()
-                        .background(
-                            if (isBookSpecific) Color.White else Color.Transparent,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .then(
-                            if (isBookSpecific) Modifier.border(1.dp, DesignTokens.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            else Modifier
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onScopeChange(true) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("本书设置", color = if (isBookSpecific) DesignTokens.Accent else DesignTokens.SoftText)
-                }
-            }
-        }
-    }
+    SlidingSegmentedControl(
+        options = listOf("全局默认", "本书设置"),
+        selectedIndex = if (isBookSpecific) 1 else 0,
+        onSelected = { onScopeChange(it == 1) },
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable

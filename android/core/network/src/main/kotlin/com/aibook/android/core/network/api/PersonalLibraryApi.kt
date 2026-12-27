@@ -66,6 +66,15 @@ data class CloudViewPreference(
 )
 
 interface PersonalLibraryApi {
+    @GET("api/user/preferences/android-reader/{key}")
+    suspend fun readerOptions(@Path("key") key: String): Map<String, String>
+
+    @PUT("api/user/preferences/android-reader/{key}")
+    suspend fun saveReaderOptions(
+        @Path("key") key: String,
+        @Body options: Map<String, String>
+    ): Map<String, String>
+
     @GET("api/user/preferences")
     suspend fun cloudView(): CloudViewPreference
 

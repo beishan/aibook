@@ -1,6 +1,7 @@
 package com.aibook.android.feature.reader
 
 import com.aibook.android.core.reader.ReaderChapter
+import com.aibook.android.core.model.ReaderSettings
 
 data class ReaderSearchMatch(
     val chapterIndex: Int,
@@ -9,17 +10,23 @@ data class ReaderSearchMatch(
 
 object ReaderSearchCatalog {
 
-    fun find(chapters: List<ReaderChapter>, query: String): List<ReaderSearchMatch> {
-        if (query.isBlank()) return emptyList()
+    fun paragraphs(chapter: ReaderChapter, settings: ReaderSettings, isTxt: Boolean): List<String> {
+        if (!isTxt) return chapter.content.lineSequence().filter { it.isNotBlank() }.toList()
+        val lines = TxtParagraphNormalizer.normalize(chapter.content, settings.compressTxtBlankLines)
+        return if (settings.mergeTxtShortLines) TxtParagraphNormalizer.mergeHardWrappedLines(lines) else lines
+    }
 
+    fun find(
+        chapters: List<ReaderChapter>,
+        query: String,
+        settings: ReaderSettings = ReaderSettings(),
+        isTxt: Boolean = false
+    ): List<ReaderSearchMatch> {
+        if (query.isBlank()) return emptyList()
         return chapters.flatMap { chapter ->
-            chapter.content.lineSequence()
-                .filter { it.isNotBlank() }
-                .mapIndexedNotNull { lineIndex, line ->
-                    ReaderSearchMatch(chapter.index, lineIndex)
-                        .takeIf { line.contains(query, ignoreCase = true) }
-                }
-                .toList()
+            paragraphs(chapter, settings, isTxt).mapIndexedNotNull { index, text ->
+                if (text.contains(query, ignoreCase = true)) ReaderSearchMatch(chapter.index, index) else null
+            }
         }
     }
 
