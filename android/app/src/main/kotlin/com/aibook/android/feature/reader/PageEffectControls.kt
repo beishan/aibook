@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aibook.android.core.data.prefs.InkOptions
+import com.aibook.android.core.data.prefs.InkSetting
 import com.aibook.android.core.data.prefs.MistOptions
 import com.aibook.android.core.data.prefs.RippleOptions
 import com.aibook.android.core.data.prefs.PageEffectPreferences
@@ -86,6 +88,43 @@ internal fun MistControls() {
         }) {
             scope.launch { preferences.update(mistDrift = it) }
         }
+    }
+}
+
+@Composable
+internal fun currentInkOptions(): InkOptions {
+    val options by rememberPageEffectPreferences().inkOptions.collectAsStateWithLifecycle(InkOptions())
+    return options
+}
+
+@Composable
+internal fun InkControls() {
+    val preferences = rememberPageEffectPreferences()
+    val options = currentInkOptions()
+    val scope = rememberCoroutineScope()
+    fun save(field: InkSetting, value: Int) {
+        scope.launch { preferences.updateInk(field, value) }
+    }
+
+    @Composable
+    fun choice(title: String, field: InkSetting, labels: List<String>) {
+        Text(title)
+        EffectSegments(labels, options[field]) { save(field, it) }
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        choice("水墨风格", InkSetting.STYLE, listOf("滴墨", "泼墨", "挥毫"))
+        EffectSlider("水墨", "墨色浓度", options[InkSetting.DENSITY], InkSetting.DENSITY.range, { "$it%" }) {
+            save(InkSetting.DENSITY, it)
+        }
+        EffectSlider("水墨", "晕染速度", options[InkSetting.SPEED], InkSetting.SPEED.range, {
+            if (it == 100) "1×" else (it / 100f).toString() + "×"
+        }) {
+            save(InkSetting.SPEED, it)
+        }
+        choice("边缘渗透", InkSetting.EDGE, listOf("轻微", "适中", "丰富"))
+        choice("飞溅墨点", InkSetting.SPLATTER, listOf("关闭", "少量", "适中", "丰富"))
+        choice("墨水颜色", InkSetting.COLOR, listOf("自动", "黑墨", "青墨", "棕墨", "朱砂"))
     }
 }
 

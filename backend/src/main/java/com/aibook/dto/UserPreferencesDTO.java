@@ -18,6 +18,7 @@ public class UserPreferencesDTO {
     private String naturalThemeColor;
     private String macos26ThemeColor;
     private Map<String, ThemeBackgroundDTO> themeBackgrounds;
+    private Map<String, Integer> androidInkSettings;
     private Integer androidMistDensity;
     private Integer androidMistSpeed;
     private Integer androidMistLayers;
@@ -124,6 +125,14 @@ public class UserPreferencesDTO {
 
     public void setThemeBackgrounds(Map<String, ThemeBackgroundDTO> themeBackgrounds) {
         this.themeBackgrounds = themeBackgrounds;
+    }
+
+    public Map<String, Integer> getAndroidInkSettings() {
+        return androidInkSettings;
+    }
+
+    public void setAndroidInkSettings(Map<String, Integer> settings) {
+        androidInkSettings = settings;
     }
 
     public Integer getAndroidMistDensity() {
@@ -502,6 +511,11 @@ public class UserPreferencesDTO {
 
         public UserPreferencesDTOBuilder theme(String theme) {
             value.setTheme(theme);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidInkSettings(Map<String, Integer> settings) {
+            value.setAndroidInkSettings(settings);
             return this;
         }
 

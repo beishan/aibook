@@ -464,6 +464,31 @@ class UserServiceTest {
     }
 
     @Test
+    void mergesInkFieldsWithoutChangingOtherModes() {
+        UserRepository repository = mock(UserRepository.class);
+        User reader = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(reader));
+        when(repository.save(reader)).thenReturn(reader);
+        UserService service = new UserService(repository);
+        service.updatePreferences("reader", UserPreferencesDTO.builder()
+                .androidPageTurnMode("INK").androidMistDensity(55)
+                .androidInkSettings(java.util.Map.of("style", 2, "density", 70, "speed", 75))
+                .build());
+        service.updatePreferences("reader", UserPreferencesDTO.builder()
+                .androidInkSettings(java.util.Map.of("edge", 2, "splatter", 0, "color", 4, "density", 80))
+                .build());
+        UserPreferencesDTO saved = service.getPreferences("reader");
+        assertEquals("INK", saved.getAndroidPageTurnMode());
+        assertEquals(55, saved.getAndroidMistDensity());
+        assertEquals(java.util.Map.of("style", 2, "density", 80, "speed", 75,
+                "edge", 2, "splatter", 0, "color", 4), saved.getAndroidInkSettings());
+        java.util.Map.of("style", 3, "density", 9, "speed", 80, "edge", -1,
+                "splatter", 4, "color", 5, "unknown", 1).forEach((key, value) ->
+                assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader",
+                        UserPreferencesDTO.builder().androidInkSettings(java.util.Map.of(key, value)).build())));
+    }
+
+    @Test
     void persistsMistAndKeepsRippleSettingsIndependent() {
         UserRepository repository = mock(UserRepository.class);
         User reader = User.builder().username("reader").build();

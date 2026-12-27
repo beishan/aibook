@@ -41,14 +41,22 @@ class RipplePreferencesTest {
         preferences.update(count = 10)
         preferences.update(mistDensity = 70, mistSpeed = 75, mistDrift = 3)
         preferences.update(mistLayers = 5)
+        preferences.updateInk(InkSetting.STYLE, 2)
+        preferences.updateInk(InkSetting.SPEED, 75)
+        assertEquals(InkStyle.BRUSH, preferences.inkOptions.first().style)
+        assertEquals(2400, preferences.inkOptions.first().turnMillis)
+        assertFailsWith<IllegalArgumentException> { preferences.updateInk(InkSetting.DENSITY, 71) }
         assertEquals(MistOptions(70, 75, 5, 3), preferences.mistOptions.first())
         account.value = "reader-b"
+        assertEquals(InkStyle.DROP, preferences.inkOptions.first().style)
+        assertEquals(1800, preferences.inkOptions.first().turnMillis)
         assertEquals(MistOptions(), preferences.mistOptions.first())
         assertEquals(RippleOptions(), preferences.options.first())
         account.value = "reader-a"
         assertEquals(MistOptions(70, 75, 5, 3), preferences.mistOptions.first())
         assertFailsWith<IllegalArgumentException> { preferences.update(mistLayers = 0) }
         assertEquals(RippleOptions(10, 50), PageEffectPreferences(data, account, null).options.first())
+        assertEquals(InkStyle.BRUSH, preferences.inkOptions.first().style)
         account.value = null
         assertEquals(RippleOptions(3, 100), preferences.options.first())
         assertFailsWith<IllegalArgumentException> { preferences.update(count = 11) }

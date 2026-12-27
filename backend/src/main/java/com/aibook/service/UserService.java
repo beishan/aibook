@@ -179,6 +179,28 @@ public class UserService implements UserDetailsService {
             requireAllowed("主题", request.getTheme(), WEB_THEMES);
             user.setWebTheme(request.getTheme());
         }
+        if (request.getAndroidInkSettings() != null) {
+            Map<String, Integer> settings = readInkSettings(user.getAndroidInkSettings());
+            request.getAndroidInkSettings().forEach((key, value) -> {
+                boolean valid = value != null && switch (key) {
+                    case "style", "edge" -> value >= 0 && value <= 2;
+                    case "density" -> value >= 10 && value <= 100 && value % 5 == 0;
+                    case "speed" -> value >= 50 && value <= 150 && value % 25 == 0;
+                    case "splatter" -> value >= 0 && value <= 3;
+                    case "color" -> value >= 0 && value <= 4;
+                    default -> false;
+                };
+                if (!valid) {
+                    throw new IllegalArgumentException("不支持的水墨翻页设置");
+                }
+                settings.put(key, value);
+            });
+            try {
+                user.setAndroidInkSettings(OBJECT_MAPPER.writeValueAsString(settings));
+            } catch (JsonProcessingException ex) {
+                throw new IllegalStateException("无法保存水墨翻页设置", ex);
+            }
+        }
         if (request.getAndroidMistDensity() != null) {
             int density = request.getAndroidMistDensity();
             requireRange("云雾浓度", density, 10, 100);
@@ -217,7 +239,7 @@ public class UserService implements UserDetailsService {
             requireAllowed(
                     "安卓翻页方式",
                     request.getAndroidPageTurnMode(),
-                    Set.of("SIMULATION", "SLIDE", "COVER", "PAN", "VERTICAL", "RIPPLE", "MIST"));
+                    Set.of("SIMULATION", "SLIDE", "COVER", "PAN", "VERTICAL", "RIPPLE", "MIST", "INK"));
             user.setAndroidPageTurnMode(request.getAndroidPageTurnMode());
         }
         if (request.getAndroidCloudViewMode() != null) {
@@ -449,6 +471,7 @@ public class UserService implements UserDetailsService {
                 .macos26ThemeColor(defaultIfBlank(
                         user.getMacos26ThemeColor(), DEFAULT_MACOS26_THEME_COLOR))
                 .themeBackgrounds(readThemeBackgrounds(user.getThemeBackgroundSettings()))
+                .androidInkSettings(readInkSettings(user.getAndroidInkSettings()))
                 .androidMistDensity(user.getAndroidMistDensity())
                 .androidMistSpeed(user.getAndroidMistSpeed())
                 .androidMistLayers(user.getAndroidMistLayers())
@@ -769,6 +792,17 @@ public class UserService implements UserDetailsService {
             return OBJECT_MAPPER.writeValueAsString(backgrounds);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("无法保存主题背景设置", exception);
+        }
+    }
+
+    private Map<String, Integer> readInkSettings(String value) {
+        if (value == null || value.isBlank()) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            return OBJECT_MAPPER.readValue(value, new TypeReference<LinkedHashMap<String, Integer>>() {});
+        } catch (JsonProcessingException ex) {
+            return new LinkedHashMap<>();
         }
     }
 

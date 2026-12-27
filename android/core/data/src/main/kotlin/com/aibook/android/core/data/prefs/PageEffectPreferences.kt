@@ -76,6 +76,11 @@ class PageEffectPreferences internal constructor(
         val drift = intPreferencesKey("${prefix}_mist_drift")
         val driftPending = booleanPreferencesKey("${prefix}_mist_drift_pending")
 
+        val ink = InkSetting.entries.associateWith { field ->
+            val name = "ink_${id ?: "local"}_${field.key}"
+            intPreferencesKey(name) to booleanPreferencesKey("${name}_pending")
+        }
+
         fun read(prefs: Preferences): RippleOptions {
             val defaults = RippleOptions()
             return RippleOptions(
@@ -105,6 +110,22 @@ class PageEffectPreferences internal constructor(
             prefs[layers]?.takeIf { it in MistOptions.layerCounts } ?: defaults.layers,
             prefs[drift]?.takeIf { it in MistOptions.drifts } ?: defaults.drift
         )
+    }
+
+    val inkOptions = observe { prefs ->
+        InkOptions(ink.mapValues { (field, keys) -> prefs[keys.first] ?: field.initial })
+    }
+
+    suspend fun updateInk(field: InkSetting, value: Int) {
+        require(value in field.range)
+        val id = account.first()
+        val keys = Keys(id)
+        val (key, pending) = keys.ink.getValue(field)
+        data.edit { prefs ->
+            prefs[key] = value
+            if (id != null) prefs[pending] = true
+        }
+        if (id != null) sync(id, keys)
     }
 
     suspend fun update(
@@ -147,6 +168,9 @@ class PageEffectPreferences internal constructor(
             fun pending(key: Preferences.Key<Int>, flag: Preferences.Key<Boolean>) =
                 before[key]?.takeIf { before[flag] == true }
             val patch = CloudViewPreference(
+                androidInkSettings = keys.ink.mapNotNull { (field, pair) ->
+                    pending(pair.first, pair.second)?.let { field.key to it }
+                }.toMap().takeIf { it.isNotEmpty() },
                 androidRippleCount = pending(keys.count, keys.countPending),
                 androidRippleSpeed = pending(keys.speed, keys.speedPending),
                 androidMistDensity = pending(keys.density, keys.densityPending),
@@ -163,6 +187,10 @@ class PageEffectPreferences internal constructor(
                         prefs[key] = value
                         prefs.remove(pending)
                     }
+                }
+                keys.ink.forEach { (field, pair) ->
+                    val value = result.androidInkSettings?.get(field.key)
+                    merge(pair.first, pair.second, value?.takeIf { it in field.range })
                 }
                 merge(keys.density, keys.densityPending, result.androidMistDensity?.takeIf { it in MistOptions.densities })
                 merge(keys.mistSpeed, keys.mistSpeedPending, result.androidMistSpeed?.takeIf { it in MistOptions.speeds })

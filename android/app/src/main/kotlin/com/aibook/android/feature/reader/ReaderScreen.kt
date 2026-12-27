@@ -1130,16 +1130,29 @@ private fun ReaderPagedContent(
         val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
         val ripple = if (settings.pageTurnMode == PageTurnMode.RIPPLE) currentRippleOptions() else null
         val mist = if (settings.pageTurnMode == PageTurnMode.MIST) currentMistOptions() else null
-        val timing = remember(ripple?.speedPercent, mist?.speedPercent) {
+        val ink = if (settings.pageTurnMode == PageTurnMode.INK) currentInkOptions() else null
+        val timing = remember(ripple?.speedPercent, mist?.speedPercent, ink?.turnMillis) {
             when {
                 ripple != null -> PageEffectTiming(ripple)
                 mist != null -> PageEffectTiming(mist.turnMillis, mist.releaseMillis)
+                ink != null -> PageEffectTiming(ink.turnMillis, ink.releaseMillis)
                 else -> null
             }
         }
         val layered = timing != null
         val scope = rememberCoroutineScope()
         var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
+        var inkContact by remember(settings.pageTurnMode, touchLocked, autoPlaying) {
+            mutableStateOf<Offset?>(null)
+        }
+        LaunchedEffect(inkContact) {
+            if (inkContact != null) {
+                delay(400)
+                inkContact = null
+            }
+        }
+        var brushBend by remember { mutableStateOf(0f) }
+        var strokeSpeed by remember { mutableStateOf(0f) }
         val layoutKey = listOf(width, height, gapPx, bodyStyle, titleStyle, density)
         var restoredInitialPage by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode, layoutKey) {
             mutableStateOf(false)
@@ -1210,6 +1223,8 @@ private fun ReaderPagedContent(
                 if (nextPage < pages.size) {
                     if (layered) {
                         touch = null
+                        brushBend = 0f
+                        strokeSpeed = 0.4f
                         pagerState.animateScrollToPage(nextPage, animationSpec = timing.turn)
                     } else {
                         pagerState.animateScrollToPage(nextPage)
@@ -1244,7 +1259,12 @@ private fun ReaderPagedContent(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val turning = pagerState.isScrollInProgress
-                    if (!turning) touch = down.position
+                    if (!turning) {
+                        touch = down.position
+                        if (ink != null) inkContact = down.position
+                        brushBend = 0f
+                        strokeSpeed = 0f
+                    }
                     val press = PageEffectPress(
                         fraction = down.position.x / size.width.coerceAtLeast(1),
                         turningAtDown = turning,
@@ -1254,11 +1274,23 @@ private fun ReaderPagedContent(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val movement = (change.position - down.position).getDistance()
                         press.track(
-                            distance = (change.position - down.position).getDistance(),
+                            distance = movement,
                             elapsedMillis = change.uptimeMillis - down.uptimeMillis,
                             singlePointer = event.changes.size == 1
                         )
+                        if (!change.pressed || event.changes.size > 1 || movement > viewConfiguration.touchSlop) {
+                            inkContact = null
+                        }
+                        if (ink != null && !turning && change.pressed) {
+                            val span = minOf(size.width, size.height).coerceAtLeast(1).toFloat()
+                            val deltaMillis = (change.uptimeMillis - change.previousUptimeMillis).coerceAtLeast(1L)
+                            val distance = (change.position - change.previousPosition).getDistance()
+                            val velocity = (distance * 500f / deltaMillis / span).coerceAtMost(1f)
+                            strokeSpeed = strokeSpeed * 0.7f + velocity * 0.3f
+                            brushBend = (change.position.y - down.position.y) / span
+                        }
                         if (change.pressed) continue
                         val step = when (press.action(pagerState.isScrollInProgress)) {
                             PageEffectTap.MENU -> {
@@ -1269,6 +1301,7 @@ private fun ReaderPagedContent(
                             PageEffectTap.PREVIOUS -> -1
                             PageEffectTap.NEXT -> 1
                         }
+                        if (ink != null) strokeSpeed = 0.4f
                         val target = pagerState.currentPage + step
                         if (target in 0 until pagerState.pageCount) {
                             scope.launch {
@@ -1374,16 +1407,28 @@ private fun ReaderPagedContent(
                 val paper = readerColors(settings.theme).background
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier.fillMaxSize().graphicsLayer { translationX = size.width * pageOffset }
-                ) {
+                ) effectBox@ {
                     val width = constraints.maxWidth.toFloat()
                     val height = constraints.maxHeight.toFloat()
                     val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
                     val active = next != null && turn != 0f
+                    if (active && ink != null) {
+                        InkTransition(
+                            width, height, origin, turn, paper, ink, brushBend, strokeSpeed
+                        ) { outgoing, incoming ->
+                            PageBody(page, outgoing.fillMaxSize().background(paper))
+                            PageBody(next, incoming.fillMaxSize().background(paper))
+                        }
+                        return@effectBox
+                    }
                     val frame = if (active && ripple != null) {
                         rippleFrame(width, height, origin.x, origin.y, turn, ripple.count)
                     } else null
                     val base = if (frame != null) rippleLayer(frame, false) else Modifier
                     PageBody(page, base.fillMaxSize().background(paper))
+                    if (!active && ink != null) {
+                        inkContact?.let { InkContact(it, paper, ink) }
+                    }
                     if (active) {
                         val incoming = when {
                             mist != null -> mistLayer(width, height, origin, turn, paper, mist)

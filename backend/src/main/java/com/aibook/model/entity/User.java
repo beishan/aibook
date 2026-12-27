@@ -203,6 +203,14 @@ public class User implements UserDetails {
         preference().setThemeBackgroundSettings(value);
     }
 
+    public String getAndroidInkSettings() {
+        return preference().getAndroidInkSettings();
+    }
+
+    public void setAndroidInkSettings(String value) {
+        preference().setAndroidInkSettings(value);
+    }
+
     public Integer getAndroidMistDensity() {
         return preference().getAndroidMistDensity();
     }

@@ -19,6 +19,7 @@ object PageTurnVisuals {
         val offset = pageOffset.coerceIn(-1f, 1f)
         val distance = offset.absoluteValue
         return when (mode) {
+            PageTurnMode.INK,
             PageTurnMode.MIST,
             PageTurnMode.RIPPLE,
             PageTurnMode.SLIDE,

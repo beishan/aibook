@@ -3,7 +3,7 @@ package com.aibook.android.feature.reader
 import com.aibook.android.core.model.PageTurnMode
 
 internal fun PageTurnMode.usesEffectGestures() =
-    this == PageTurnMode.RIPPLE || this == PageTurnMode.MIST
+    this == PageTurnMode.RIPPLE || this == PageTurnMode.MIST || this == PageTurnMode.INK
 
 internal enum class PageEffectTap { MENU, PREVIOUS, NEXT, IGNORE }
 

@@ -9,9 +9,9 @@ class PageEffectTapTest {
         PageEffectPress(x, turning, touchSlop = 12f, longPressMillis = 500L)
 
     @Test
-    fun onlyRippleAndMistOwnTheirTaps() {
+    fun onlyLayeredModesOwnTheirTaps() {
         assertEquals(
-            listOf(PageTurnMode.RIPPLE, PageTurnMode.MIST),
+            listOf(PageTurnMode.RIPPLE, PageTurnMode.MIST, PageTurnMode.INK),
             PageTurnMode.entries.filter { it.usesEffectGestures() }
         )
     }

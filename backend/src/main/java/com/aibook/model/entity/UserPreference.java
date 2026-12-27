@@ -61,6 +61,9 @@ public class UserPreference {
     @Column(name = "theme_background_settings", columnDefinition = "TEXT")
     private String themeBackgroundSettings;
 
+    @Column(name = "android_ink_settings", columnDefinition = "TEXT")
+    private String androidInkSettings;
+
     @Column(name = "android_mist_density")
     private Integer androidMistDensity;
 
