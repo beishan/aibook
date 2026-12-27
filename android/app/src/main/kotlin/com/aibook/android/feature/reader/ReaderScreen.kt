@@ -90,6 +90,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -425,6 +426,8 @@ private fun ReaderMainPage(
             if (previous != null) controller.isAppearanceLightStatusBars = previous
         }
     }
+    val pagerHandlesTap = settings.pageTurnMode.usesEffectGestures() &&
+        state.hasReadableContent && !state.isLoading && !autoPlaying
     var controlsVisible by remember(state.book?.id) { mutableStateOf(false) }
     var searchVisible by remember(state.book?.id) { mutableStateOf(false) }
     var searchQuery by remember(state.book?.id) { mutableStateOf("") }
@@ -508,8 +511,8 @@ private fun ReaderMainPage(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .pointerInput(touchLocked, autoPlaying) {
-                    if (!touchLocked) {
+                .pointerInput(touchLocked, autoPlaying, pagerHandlesTap, state.book?.id) {
+                    if (!touchLocked && !pagerHandlesTap) {
                         detectTapGestures {
                             if (autoPlaying) onAutoPlayingChange(false)
                             else controlsVisible = !controlsVisible
@@ -1233,26 +1236,46 @@ private fun ReaderPagedContent(
             return@BoxWithConstraints
         }
 
+        val currentMenuTap by rememberUpdatedState(onMenuTap)
         val effectGestures = if (layered && !touchLocked && !autoPlaying) {
-            Modifier.pointerInput(pagerState) {
+            // Observe the full gesture before the pager can consume a tap to interrupt a fling.
+            // Page preloading must not restart the recognizer between down and up.
+            Modifier.pointerInput(pagerState, timing) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!pagerState.isScrollInProgress) touch = down.position
-                }
-            }.pointerInput(pagerState, pages.size, timing) {
-                detectTapGestures { point ->
-                    val step = when {
-                        point.x < size.width / 3f -> -1
-                        point.x > size.width * 2f / 3f -> 1
-                        else -> 0
-                    }
-                    val target = pagerState.currentPage + step
-                    if (step == 0) {
-                        onMenuTap()
-                    } else if (!pagerState.isScrollInProgress && target in pages.indices) {
-                        scope.launch {
-                            pagerState.animateScrollToPage(target, animationSpec = timing.turn)
+                    val turning = pagerState.isScrollInProgress
+                    if (!turning) touch = down.position
+                    val press = PageEffectPress(
+                        fraction = down.position.x / size.width.coerceAtLeast(1),
+                        turningAtDown = turning,
+                        touchSlop = viewConfiguration.touchSlop,
+                        longPressMillis = viewConfiguration.longPressTimeoutMillis
+                    )
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        press.track(
+                            distance = (change.position - down.position).getDistance(),
+                            elapsedMillis = change.uptimeMillis - down.uptimeMillis,
+                            singlePointer = event.changes.size == 1
+                        )
+                        if (change.pressed) continue
+                        val step = when (press.action(pagerState.isScrollInProgress)) {
+                            PageEffectTap.MENU -> {
+                                currentMenuTap()
+                                break
+                            }
+                            PageEffectTap.IGNORE -> break
+                            PageEffectTap.PREVIOUS -> -1
+                            PageEffectTap.NEXT -> 1
                         }
+                        val target = pagerState.currentPage + step
+                        if (target in 0 until pagerState.pageCount) {
+                            scope.launch {
+                                pagerState.animateScrollToPage(target, animationSpec = timing.turn)
+                            }
+                        }
+                        break
                     }
                 }
             }
