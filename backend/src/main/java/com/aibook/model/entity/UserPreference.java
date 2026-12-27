@@ -61,6 +61,12 @@ public class UserPreference {
     @Column(name = "theme_background_settings", columnDefinition = "TEXT")
     private String themeBackgroundSettings;
 
+    @Column(name = "android_ripple_count")
+    private Integer androidRippleCount;
+
+    @Column(name = "android_ripple_speed")
+    private Integer androidRippleSpeed;
+
     @Column(name = "android_page_turn_mode")
     private String androidPageTurnMode;
 

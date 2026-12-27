@@ -1027,6 +1027,8 @@ private fun ReaderPagedContent(
     val fontFamily = rememberReaderFontFamily(settings)
     val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
     val ripple = settings.pageTurnMode == PageTurnMode.RIPPLE
+    val options = if (ripple) currentRippleOptions() else null
+    val timing = remember(options?.speedPercent) { options?.let(::RippleTiming) }
     val scope = rememberCoroutineScope()
     var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
     val layoutKey = listOf(settings.fontScale, settings.lineHeight, settings.paragraphSpacing, settings.fontType, settings.customFontPath, settings.textAlignment, LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.screenHeightDp)
@@ -1087,7 +1089,7 @@ private fun ReaderPagedContent(
         }
     }
 
-    LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds, ripple) {
+    LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds, timing) {
         if (!autoPlaying || pages.isEmpty()) return@LaunchedEffect
         while (true) {
             delay(ReaderAutoPlayPolicy.pageDelayMillis(settings.autoPageIntervalSeconds))
@@ -1095,7 +1097,7 @@ private fun ReaderPagedContent(
             if (nextPage < pages.size) {
                 if (ripple) {
                     touch = null
-                    pagerState.animateScrollToPage(nextPage, animationSpec = rippleTurnSpec)
+                    pagerState.animateScrollToPage(nextPage, animationSpec = requireNotNull(timing).turn)
                 } else {
                     pagerState.animateScrollToPage(nextPage)
                 }
@@ -1127,7 +1129,7 @@ private fun ReaderPagedContent(
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (!pagerState.isScrollInProgress) touch = down.position
             }
-        }.pointerInput(pagerState, pages.size) {
+        }.pointerInput(pagerState, pages.size, timing) {
             detectTapGestures { point ->
                 val step = when {
                     point.x < size.width / 3f -> -1
@@ -1139,7 +1141,7 @@ private fun ReaderPagedContent(
                     onMenuTap()
                 } else if (!pagerState.isScrollInProgress && target in pages.indices) {
                     scope.launch {
-                        pagerState.animateScrollToPage(target, animationSpec = rippleTurnSpec)
+                        pagerState.animateScrollToPage(target, animationSpec = requireNotNull(timing).turn)
                     }
                 }
             }
@@ -1151,7 +1153,7 @@ private fun ReaderPagedContent(
         flingBehavior = if (ripple) {
             PagerDefaults.flingBehavior(
                 state = pagerState,
-                snapAnimationSpec = rippleReleaseSpec
+                snapAnimationSpec = requireNotNull(timing).release
             )
         } else {
             PagerDefaults.flingBehavior(state = pagerState)
@@ -1231,7 +1233,7 @@ private fun ReaderPagedContent(
                 val width = constraints.maxWidth.toFloat()
                 val height = constraints.maxHeight.toFloat()
                 val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
-                val frame = rippleFrame(width, height, origin.x, origin.y, turn)
+                val frame = rippleFrame(width, height, origin.x, origin.y, turn, requireNotNull(options).count)
                 val active = next != null && turn != 0f
                 val base = if (active) rippleLayer(frame, false) else Modifier
                 PageBody(page, base.fillMaxSize().background(paper))

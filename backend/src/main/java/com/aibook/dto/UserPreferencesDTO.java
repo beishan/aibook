@@ -18,6 +18,8 @@ public class UserPreferencesDTO {
     private String naturalThemeColor;
     private String macos26ThemeColor;
     private Map<String, ThemeBackgroundDTO> themeBackgrounds;
+    private Integer androidRippleCount;
+    private Integer androidRippleSpeed;
     private String androidPageTurnMode;
     private String androidCloudViewMode;
     private String libraryViewMode;
@@ -118,6 +120,22 @@ public class UserPreferencesDTO {
 
     public void setThemeBackgrounds(Map<String, ThemeBackgroundDTO> themeBackgrounds) {
         this.themeBackgrounds = themeBackgrounds;
+    }
+
+    public Integer getAndroidRippleCount() {
+        return androidRippleCount;
+    }
+
+    public void setAndroidRippleCount(Integer value) {
+        androidRippleCount = value;
+    }
+
+    public Integer getAndroidRippleSpeed() {
+        return androidRippleSpeed;
+    }
+
+    public void setAndroidRippleSpeed(Integer value) {
+        androidRippleSpeed = value;
     }
 
     public String getAndroidPageTurnMode() {
@@ -448,6 +466,16 @@ public class UserPreferencesDTO {
 
         public UserPreferencesDTOBuilder theme(String theme) {
             value.setTheme(theme);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidRippleCount(Integer setting) {
+            value.setAndroidRippleCount(setting);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidRippleSpeed(Integer setting) {
+            value.setAndroidRippleSpeed(setting);
             return this;
         }
 

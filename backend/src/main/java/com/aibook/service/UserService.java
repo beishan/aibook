@@ -179,6 +179,17 @@ public class UserService implements UserDetailsService {
             requireAllowed("主题", request.getTheme(), WEB_THEMES);
             user.setWebTheme(request.getTheme());
         }
+        if (request.getAndroidRippleCount() != null) {
+            requireRange("涟漪圈数", request.getAndroidRippleCount(), 3, 10);
+            user.setAndroidRippleCount(request.getAndroidRippleCount());
+        }
+        if (request.getAndroidRippleSpeed() != null) {
+            int speed = request.getAndroidRippleSpeed();
+            if (!Set.of(50, 75, 100, 125, 150).contains(speed)) {
+                throw new IllegalArgumentException("不支持的涟漪速度");
+            }
+            user.setAndroidRippleSpeed(speed);
+        }
         if (request.getAndroidPageTurnMode() != null) {
             requireAllowed(
                     "安卓翻页方式",
@@ -415,6 +426,8 @@ public class UserService implements UserDetailsService {
                 .macos26ThemeColor(defaultIfBlank(
                         user.getMacos26ThemeColor(), DEFAULT_MACOS26_THEME_COLOR))
                 .themeBackgrounds(readThemeBackgrounds(user.getThemeBackgroundSettings()))
+                .androidRippleCount(user.getAndroidRippleCount())
+                .androidRippleSpeed(user.getAndroidRippleSpeed())
                 .androidPageTurnMode(user.getAndroidPageTurnMode())
                 .androidCloudViewMode(user.getAndroidCloudViewMode())
                 .libraryViewMode(user.getLibraryViewMode())

@@ -1,0 +1,51 @@
+package com.aibook.android.core.data.prefs
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+
+class RipplePreferencesTest {
+    @Test
+    fun restoresSettingsAfterReopen() = runTest {
+        val file = Files.createTempDirectory("ripple-options").resolve("test.preferences_pb").toFile()
+        val data = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
+        val guest = MutableStateFlow<String?>(null)
+        RipplePreferences(data, guest, null).update(count = 9, speedPercent = 75)
+        assertEquals(RippleOptions(9, 75), RipplePreferences(data, guest, null).options.first())
+    }
+
+    @Test
+    fun keepsIndependentValuesForEachAccountAndGuest() = runTest {
+        val data = object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                data.value = transform(data.value)
+                return data.value
+            }
+        }
+        val account = MutableStateFlow<String?>(null)
+        val preferences = RipplePreferences(data, account, null)
+        assertEquals(RippleOptions(7, 100), preferences.options.first())
+        preferences.update(count = 3)
+        account.value = "reader-a"
+        preferences.update(speedPercent = 50)
+        preferences.update(count = 10)
+        account.value = "reader-b"
+        assertEquals(RippleOptions(), preferences.options.first())
+        account.value = "reader-a"
+        assertEquals(RippleOptions(10, 50), RipplePreferences(data, account, null).options.first())
+        account.value = null
+        assertEquals(RippleOptions(3, 100), preferences.options.first())
+        assertFailsWith<IllegalArgumentException> { preferences.update(count = 11) }
+        assertFailsWith<IllegalArgumentException> { preferences.update(speedPercent = 80) }
+    }
+}

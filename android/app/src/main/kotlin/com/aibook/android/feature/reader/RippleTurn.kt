@@ -19,42 +19,59 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import com.aibook.android.core.data.prefs.RippleOptions
+import kotlin.math.sqrt
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
 // Keep the wave front close to a constant speed across the middle of the page.
 private val rippleEasing = CubicBezierEasing(0.25f, 0.16f, 0.75f, 0.88f)
-internal val rippleTurnSpec = tween<Float>(durationMillis = 1100, easing = rippleEasing)
-internal val rippleReleaseSpec = tween<Float>(durationMillis = 700, easing = rippleEasing)
+internal class RippleTiming(options: RippleOptions) {
+    val turn = tween<Float>(durationMillis = options.turnMillis, easing = rippleEasing)
+    val release = tween<Float>(durationMillis = options.releaseMillis, easing = rippleEasing)
+}
 
 internal data class RippleFrame(
     val x: Float,
     val y: Float,
     val radius: Float,
     val spacing: Float,
-    val strength: Float
-)
+    val strength: Float,
+    val count: Int,
+    val bandWidth: Float
+) {
+    // Inverse of the shader's quadratic phase. The band widens as the front advances.
+    fun ringRadius(index: Int): Float {
+        val phase = (index + 0.5f) / count
+        val depth = (sqrt(0.62f * 0.62f + 1.52f * phase) - 0.62f) / 0.76f
+        return radius - depth * bandWidth
+    }
+}
 
 internal fun rippleFrame(
     width: Float,
     height: Float,
     originX: Float,
     originY: Float,
-    turn: Float
+    turn: Float,
+    count: Int = RippleOptions().count
 ): RippleFrame {
     val progress = abs(turn).coerceIn(0f, 1f)
     // Shift the expanding circle slightly towards the destination.
     val drift = -width * 0.18f * turn.coerceIn(-1f, 1f)
     val x = originX + drift
-    val spacing = minOf(width, height) * 0.075f
+    val spacing = minOf(width, height) * 0.065f
+    val fullBand = spacing * count
     val endX = originX - (if (turn < 0) -1 else 1) * width * 0.18f
     val distance = hypot(max(abs(endX), abs(width - endX)), max(originY, height - originY))
     return RippleFrame(
         x, originY,
-        (distance + spacing * 4f) * progress,
+        (distance + fullBand) * progress,
         spacing,
-        minOf(progress * 12f, (1f - progress) * 5f, 1f)
+        minOf(progress * 12f, (1f - progress) * 5f, 1f),
+        count,
+        fullBand * (0.55f + 0.45f * progress)
     )
 }
 
@@ -81,10 +98,10 @@ internal fun rippleLayer(frame: RippleFrame, incoming: Boolean): Modifier {
             ),
             blendMode = BlendMode.DstIn
         )
-        repeat(4) { index ->
-            val ring = radius - frame.spacing * (index + 0.5f)
+        repeat(frame.count) { index ->
+            val ring = frame.ringRadius(index)
             if (ring > 0f) {
-                val alpha = frame.strength * (4 - index) * 0.024f
+                val alpha = frame.strength * (0.105f - 0.07f * index / frame.count)
                 val stroke = Stroke(frame.spacing * 0.09f)
                 drawCircle(Color.White.copy(alpha), ring, center, style = stroke)
                 drawCircle(Color.Black.copy(alpha * 0.55f), ring + stroke.width, center, style = stroke)
@@ -99,6 +116,8 @@ private fun refract(shader: RuntimeShader, frame: RippleFrame, incoming: Boolean
         shader.setFloatUniform("center", frame.x, frame.y)
         shader.setFloatUniform("radius", frame.radius)
         shader.setFloatUniform("spacing", frame.spacing)
+        shader.setFloatUniform("bandWidth", frame.bandWidth)
+        shader.setFloatUniform("ringCount", frame.count.toFloat())
         shader.setFloatUniform("strength", frame.strength)
         shader.setFloatUniform("incoming", if (incoming) 1f else 0f)
         renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "page").asComposeRenderEffect()
@@ -109,16 +128,20 @@ private const val WAVE = """
     uniform float2 center;
     uniform float radius;
     uniform float spacing;
+    uniform float ringCount;
+    uniform float bandWidth;
     uniform float strength;
     uniform float incoming;
 
     half4 main(float2 p) {
         float2 delta = p - center;
         float dist = length(delta);
-        float phase = (radius - dist) / spacing;
-        float reveal = smoothstep(0.0, 1.0, phase);
-        float envelope = smoothstep(0.0, 0.45, phase)
-            * (1.0 - smoothstep(0.5, 4.0, phase)) * strength;
+        float reveal = smoothstep(0.0, spacing, radius - dist);
+        float depth = clamp((radius - dist) / bandWidth, 0.0, 1.0);
+        float phase = ringCount * depth * (0.62 + 0.38 * depth);
+        float envelope = smoothstep(0.0, 0.3, phase)
+            * (1.0 - smoothstep(ringCount - 0.5, ringCount, phase))
+            * (1.0 - 0.65 * depth) * strength;
         float wave = sin(phase * 6.2831853) * envelope;
         float2 offset = delta / max(dist, 1.0) * wave * 2.3;
         half4 pixel = page.eval(p + offset);

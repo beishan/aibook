@@ -60,7 +60,9 @@ data class ShelfPinChange(val keys: List<String>, val pinned: Boolean)
 @Serializable
 data class CloudViewPreference(
     val androidCloudViewMode: String? = null,
-    val androidPageTurnMode: String? = null
+    val androidPageTurnMode: String? = null,
+    val androidRippleCount: Int? = null,
+    val androidRippleSpeed: Int? = null
 )
 
 interface PersonalLibraryApi {

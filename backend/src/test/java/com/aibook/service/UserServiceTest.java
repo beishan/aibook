@@ -464,6 +464,26 @@ class UserServiceTest {
     }
 
     @Test
+    void updatesRippleSettingsSeparatelyAndRejectsInvalidValues() {
+        UserRepository repository = mock(UserRepository.class);
+        User reader = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(reader));
+        when(repository.save(reader)).thenReturn(reader);
+        UserService service = new UserService(repository);
+
+        service.updatePreferences("reader", UserPreferencesDTO.builder().androidRippleCount(10).build());
+        service.updatePreferences("reader", UserPreferencesDTO.builder().androidRippleSpeed(75).build());
+        service.updatePreferences("reader", UserPreferencesDTO.builder().androidPageTurnMode("PAN").build());
+        UserPreferencesDTO saved = service.getPreferences("reader");
+        assertEquals(10, saved.getAndroidRippleCount());
+        assertEquals(75, saved.getAndroidRippleSpeed());
+        assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidRippleCount(11).build()));
+        assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidRippleSpeed(110).build()));
+    }
+
+    @Test
     void savesAndroidRippleIndependentlyOfCloudLayout() {
         UserRepository repository = mock(UserRepository.class);
         User reader = User.builder().username("reader").build();

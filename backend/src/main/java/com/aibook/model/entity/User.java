@@ -203,6 +203,22 @@ public class User implements UserDetails {
         preference().setThemeBackgroundSettings(value);
     }
 
+    public Integer getAndroidRippleCount() {
+        return preference().getAndroidRippleCount();
+    }
+
+    public void setAndroidRippleCount(Integer value) {
+        preference().setAndroidRippleCount(value);
+    }
+
+    public Integer getAndroidRippleSpeed() {
+        return preference().getAndroidRippleSpeed();
+    }
+
+    public void setAndroidRippleSpeed(Integer value) {
+        preference().setAndroidRippleSpeed(value);
+    }
+
     public String getAndroidPageTurnMode() {
         return preference().getAndroidPageTurnMode();
     }

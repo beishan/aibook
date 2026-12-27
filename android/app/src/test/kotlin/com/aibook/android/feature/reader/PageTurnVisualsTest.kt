@@ -1,6 +1,7 @@
 package com.aibook.android.feature.reader
 
 import com.aibook.android.core.model.PageTurnMode
+import com.aibook.android.core.data.prefs.RippleOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -9,11 +10,36 @@ class PageTurnVisualsTest {
 
     @Test
     fun rippleSpreadsEvenlyAndLeavesTimeToFinishAfterRelease() {
-        assertEquals(1100, rippleTurnSpec.durationMillis)
-        assertEquals(700, rippleReleaseSpec.durationMillis)
+        val timing = RippleTiming(RippleOptions())
+        assertEquals(1100, timing.turn.durationMillis)
+        assertEquals(700, timing.release.durationMillis)
         for (fraction in listOf(0.25f, 0.5f, 0.75f)) {
-            assertEquals(fraction, rippleTurnSpec.easing.transform(fraction), 0.05f)
+            assertEquals(fraction, timing.turn.easing.transform(fraction), 0.05f)
         }
+    }
+
+    @Test
+    fun outerRingsMoveFasterAndHaveWiderGaps() {
+        for (count in RippleOptions.counts) {
+            val early = rippleFrame(1080f, 2200f, 900f, 1250f, 0.5f, count)
+            val late = rippleFrame(1080f, 2200f, 900f, 1250f, 0.6f, count)
+            val radii = List(count, late::ringRadius)
+            val gaps = radii.zipWithNext { outer, inner -> outer - inner }
+            val speeds = List(count) { late.ringRadius(it) - early.ringRadius(it) }
+            assertTrue(radii.last() > 0f)
+            assertTrue(gaps.zipWithNext().all { (a, b) -> a > b && b > 0f })
+            assertTrue(speeds.zipWithNext().all { (a, b) -> a > b && b > 0f })
+        }
+    }
+
+    @Test
+    fun speedControlsBothTurnAndRelease() {
+        val timings = RippleOptions.speeds.map { RippleTiming(RippleOptions(speedPercent = it)) }
+        assertEquals(2200, timings.first().turn.durationMillis)
+        assertTrue(timings.zipWithNext().all { (a, b) ->
+            a.turn.durationMillis > b.turn.durationMillis &&
+                a.release.durationMillis > b.release.durationMillis
+        })
     }
 
     @Test

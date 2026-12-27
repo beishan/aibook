@@ -55,4 +55,7 @@ internal fun PageTurnSelector(selected: PageTurnMode, onSelect: (PageTurnMode) -
                 }
         )
     }
+    if (selected == PageTurnMode.RIPPLE) {
+        RippleControls()
+    }
 }

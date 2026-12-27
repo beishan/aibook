@@ -1,0 +1,81 @@
+package com.aibook.android.feature.reader
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aibook.android.core.data.prefs.RippleOptions
+import com.aibook.android.core.data.prefs.RipplePreferences
+import com.aibook.android.di.ServiceLocator
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@Composable
+private fun rememberRipplePreferences(): RipplePreferences {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { ServiceLocator.get(context).readerSettingsStore.ripplePreferences }
+}
+
+@Composable
+internal fun currentRippleOptions(): RippleOptions {
+    val options by rememberRipplePreferences().options.collectAsStateWithLifecycle(RippleOptions())
+    return options
+}
+
+@Composable
+internal fun RippleControls() {
+    val preferences = rememberRipplePreferences()
+    val options = currentRippleOptions()
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth()) {
+        RippleSlider("圈数", options.count, RippleOptions.counts, { "$it 圈" }) { count ->
+            scope.launch { preferences.update(count = count) }
+        }
+        RippleSlider("速度", options.speedPercent, RippleOptions.speeds, {
+            if (it == 100) "1×" else "${it / 100f}×"
+        }) { speed ->
+            scope.launch { preferences.update(speedPercent = speed) }
+        }
+    }
+}
+
+@Composable
+private fun RippleSlider(
+    title: String,
+    value: Int,
+    range: IntProgression,
+    format: (Int) -> String,
+    onCommit: (Int) -> Unit
+) {
+    var draft by remember(value) { mutableIntStateOf(value) }
+    val label = format(draft)
+    Row(Modifier.fillMaxWidth()) {
+        Text(title, Modifier.weight(1f))
+        Text(label, color = MaterialTheme.colorScheme.primary)
+    }
+    Slider(
+        value = draft.toFloat(),
+        onValueChange = { draft = it.roundToInt() },
+        onValueChangeFinished = { if (draft != value) onCommit(draft) },
+        valueRange = range.first.toFloat()..range.last.toFloat(),
+        steps = range.count() - 2,
+        modifier = Modifier.semantics {
+            contentDescription = "涟漪$title"
+            stateDescription = label
+        }
+    )
+}
