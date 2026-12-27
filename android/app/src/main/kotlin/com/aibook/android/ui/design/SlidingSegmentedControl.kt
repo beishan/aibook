@@ -5,7 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,6 +83,7 @@ fun SlidingSegmentedControl(
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, label ->
+                var focused by remember { mutableStateOf(false) }
                 val selected = index == selectedIndex
                 val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 Box(
@@ -90,7 +92,14 @@ fun SlidingSegmentedControl(
                             this.selected = selected
                             role = Role.Tab
                         }
-                        .focusable()
+                        .onFocusChanged { focused = it.isFocused }
+                        .then(
+                            if (focused) Modifier.border(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary,
+                                RoundedCornerShape(22.dp)
+                            ) else Modifier
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null

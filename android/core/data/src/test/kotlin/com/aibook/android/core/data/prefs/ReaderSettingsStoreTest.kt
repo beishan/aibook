@@ -1,6 +1,7 @@
 package com.aibook.android.core.data.prefs
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.aibook.android.core.model.PageTurnMode
 import com.aibook.android.core.model.ReaderContentsStyle
 import java.nio.file.Files
 import kotlinx.coroutines.flow.first
@@ -9,6 +10,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReaderSettingsStoreTest {
+    @Test
+    fun rippleSurvivesReopeningLocalSettings() = runTest {
+        val file = Files.createTempDirectory("reader-ripple").resolve("prefs.preferences_pb").toFile()
+        val data = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
+        ReaderSettingsStore(data).setPageTurnMode(PageTurnMode.RIPPLE)
+        assertEquals(PageTurnMode.RIPPLE, ReaderSettingsStore(data).pageTurnMode.first())
+    }
+
     @Test
     fun `contents style defaults to classic and persists grouped`() = runTest {
         val file = Files.createTempDirectory("reader-settings")

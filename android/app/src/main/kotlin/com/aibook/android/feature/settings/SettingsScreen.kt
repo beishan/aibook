@@ -253,12 +253,6 @@ fun ReadingSettingsScreen(
     var keepScreenOn by remember { mutableStateOf(false) }
     var pageMargin by remember { mutableStateOf(0.5f) }
     var brightness by remember { mutableStateOf(0.78f) }
-    val turnModes = listOf(
-        com.aibook.android.core.model.PageTurnMode.SIMULATION,
-        com.aibook.android.core.model.PageTurnMode.COVER,
-        com.aibook.android.core.model.PageTurnMode.VERTICAL,
-        com.aibook.android.core.model.PageTurnMode.PAN
-    )
     DesignPage(
         title = "阅读设置",
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -270,23 +264,10 @@ fun ReadingSettingsScreen(
         ) {
             SoftCard {
                 SectionLabel("翻页方式")
-                Row(Modifier.fillMaxWidth().padding(top = DesignTokens.Space16), horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12)) {
-                    listOf("仿真翻页", "覆盖", "平滑滚动", "无").forEachIndexed { index, label ->
-                        val selected = turnModes.indexOf(state.pageTurnMode).coerceAtLeast(0) == index
-                        Column(Modifier.weight(1f).clickable { viewModel.setPageTurnMode(turnModes[index]) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier.fillMaxWidth().height(92.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(DesignTokens.RadiusMedium))
-                                    .border(if (selected) 2.dp else 1.dp, if (selected) DesignTokens.Accent else DesignTokens.Hairline, RoundedCornerShape(DesignTokens.RadiusMedium))
-                                    .padding(10.dp)
-                            ) {
-                                TurnModePreview(index)
-                                if (selected) Text("✓", color = Color.White, modifier = Modifier.align(Alignment.TopEnd).background(DesignTokens.Accent, CircleShape).padding(4.dp))
-                            }
-                            Text(label, modifier = Modifier.padding(top = DesignTokens.Space8), color = if (selected) DesignTokens.Accent else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
+                com.aibook.android.feature.reader.PageTurnSelector(
+                    state.pageTurnMode,
+                    viewModel::setPageTurnMode
+                )
             }
             SoftCard {
                 SectionLabel("字体设置")
@@ -321,47 +302,6 @@ fun ReadingSettingsScreen(
                 Slider(value = brightness, onValueChange = { brightness = it }, colors = SliderDefaults.colors(thumbColor = DesignTokens.Accent, activeTrackColor = DesignTokens.Accent, inactiveTrackColor = DesignTokens.Hairline))
             }
             Spacer(Modifier.height(DesignTokens.Space24))
-        }
-    }
-}
-
-@Composable
-private fun TurnModePreview(index: Int) {
-    val ink = DesignTokens.SoftText.copy(alpha = 0.24f)
-    Row(
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(if (index == 1) 3.dp else 0.dp)
-    ) {
-        repeat(if (index == 1) 2 else 1) { page ->
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .background(
-                        if (index == 2) Color.White.copy(alpha = 0.42f) else Color.Transparent,
-                        RoundedCornerShape(5.dp)
-                    )
-                    .padding(horizontal = 5.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                repeat(if (index == 3) 8 else 6) { line ->
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if ((line + page) % 3 == 2) 0.58f else 0.9f)
-                            .height(2.dp)
-                            .background(ink, RoundedCornerShape(2.dp))
-                    )
-                }
-                if (index == 0) {
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .align(Alignment.End)
-                            .size(26.dp)
-                            .background(Color.White.copy(alpha = 0.58f), RoundedCornerShape(topStart = 18.dp))
-                    )
-                }
-            }
         }
     }
 }

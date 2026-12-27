@@ -89,6 +89,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -849,7 +854,8 @@ private fun ReaderTextContent(
             onReadingPositionChanged = onReadingPositionChanged,
             touchLocked = touchLocked,
             autoPlaying = autoPlaying,
-            onAutoPlayStopped = onAutoPlayStopped
+            onAutoPlayStopped = onAutoPlayStopped,
+            onMenuTap = onParagraphTap
         )
         return
     }
@@ -1005,7 +1011,8 @@ private fun ReaderPagedContent(
     onReadingPositionChanged: (Int, Int, Int) -> Unit,
     touchLocked: Boolean,
     autoPlaying: Boolean,
-    onAutoPlayStopped: () -> Unit
+    onAutoPlayStopped: () -> Unit,
+    onMenuTap: () -> Unit
 ) {
     val pages = remember(
         chapterParagraphs,
@@ -1019,6 +1026,9 @@ private fun ReaderPagedContent(
     }
     val fontFamily = rememberReaderFontFamily(settings)
     val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
+    val ripple = settings.pageTurnMode == PageTurnMode.RIPPLE
+    val scope = rememberCoroutineScope()
+    var touch by remember(settings.pageTurnMode, state.book?.id) { mutableStateOf<Offset?>(null) }
     val layoutKey = listOf(settings.fontScale, settings.lineHeight, settings.paragraphSpacing, settings.fontType, settings.customFontPath, settings.textAlignment, LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.screenHeightDp)
     var restoredInitialPage by remember(state.book?.id, state.remoteBookId, settings.pageTurnMode, layoutKey) {
         mutableStateOf(false)
@@ -1052,6 +1062,7 @@ private fun ReaderPagedContent(
     }
 
     LaunchedEffect(
+        ripple,
         pagerState,
         pages,
         restoredInitialPage,
@@ -1061,7 +1072,9 @@ private fun ReaderPagedContent(
         snapshotFlow {
             // 使用布局实际显示的页键，避免窗口前插后旧页码被当作前几章。
             pagerState.layoutInfo.visiblePagesInfo
-                .firstOrNull { it.index == pagerState.currentPage }?.key
+                .firstOrNull {
+                    it.index == (if (ripple) pagerState.settledPage else pagerState.currentPage)
+                }?.key
         }.distinctUntilChanged().collect { pageKey ->
             if (!restoredInitialPage || appliedNavigationId != state.chapterWindowNavigation?.requestId) {
                 return@collect
@@ -1074,13 +1087,18 @@ private fun ReaderPagedContent(
         }
     }
 
-    LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds) {
+    LaunchedEffect(autoPlaying, pages.size, settings.autoPageIntervalSeconds, ripple) {
         if (!autoPlaying || pages.isEmpty()) return@LaunchedEffect
         while (true) {
             delay(ReaderAutoPlayPolicy.pageDelayMillis(settings.autoPageIntervalSeconds))
             val nextPage = pagerState.currentPage + 1
             if (nextPage < pages.size) {
-                pagerState.animateScrollToPage(nextPage)
+                if (ripple) {
+                    touch = null
+                    pagerState.animateScrollToPage(nextPage, animationSpec = tween(550))
+                } else {
+                    pagerState.animateScrollToPage(nextPage)
+                }
             } else {
                 val lastLoadedChapter = state.loadedChapters.lastOrNull()?.index ?: -1
                 if (lastLoadedChapter < state.chapters.lastIndex) {
@@ -1103,10 +1121,34 @@ private fun ReaderPagedContent(
         return
     }
 
+    val rippleGestures = if (ripple && !touchLocked && !autoPlaying) {
+        Modifier.pointerInput(pagerState) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!pagerState.isScrollInProgress) touch = down.position
+            }
+        }.pointerInput(pagerState, pages.size) {
+            detectTapGestures { point ->
+                val step = when {
+                    point.x < size.width / 3f -> -1
+                    point.x > size.width * 2f / 3f -> 1
+                    else -> 0
+                }
+                val target = pagerState.currentPage + step
+                if (step == 0) {
+                    onMenuTap()
+                } else if (!pagerState.isScrollInProgress && target in pages.indices) {
+                    scope.launch { pagerState.animateScrollToPage(target, animationSpec = tween(550)) }
+                }
+            }
+        }
+    } else Modifier
+
     HorizontalPager(
         state = pagerState,
         modifier = Modifier
             .fillMaxSize()
+            .then(rippleGestures)
             .pointerInput(autoPlaying) {
                 if (autoPlaying) {
                     awaitEachGesture {
@@ -1127,8 +1169,72 @@ private fun ReaderPagedContent(
             ((configuration.screenWidthDp - 760) / 2).coerceAtLeast(16).dp
         } else 16.dp
         val verticalPadding = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 24.dp else 48.dp
-        Column(
-            modifier = Modifier
+        @Composable
+        fun PageBody(page: ReaderPageContent, modifier: Modifier) {
+            Column(
+                modifier = modifier
+                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
+            ) {
+                if (page.title != null) {
+                    Text(
+                        text = page.title,
+                        color = foreground,
+                        fontSize = 34.sp,
+                        lineHeight = 44.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = fontFamily
+                    )
+                }
+                if (page.imageUri != null) {
+                    ReaderChapterImage(
+                        imageUri = page.imageUri,
+                        title = page.title ?: "",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                page.paragraphs.forEach { paragraph ->
+                    Text(
+                        text = paragraph,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = foreground,
+                        fontSize = (19 * settings.fontScale).sp,
+                        lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
+                        fontFamily = fontFamily,
+                        letterSpacing = 0.sp,
+                        style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT)
+                    )
+                }
+            }
+        }
+
+        if (ripple) {
+            // Keep both pages in one stationary layer even when currentPage switches halfway.
+            val anchor = pagerState.settledPage
+            if (pageIndex != anchor) return@HorizontalPager
+            val turn = pageOffset.coerceIn(-1f, 1f)
+            val next = pages.getOrNull(anchor + if (turn < 0f) -1 else 1)
+            val paper = readerColors(settings.theme).background
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxSize().graphicsLayer { translationX = size.width * pageOffset }
+            ) {
+                val width = constraints.maxWidth.toFloat()
+                val height = constraints.maxHeight.toFloat()
+                val origin = touch ?: Offset(width * 0.88f, height * 0.62f)
+                val frame = rippleFrame(width, height, origin.x, origin.y, turn)
+                val active = next != null && turn != 0f
+                val base = if (active) rippleLayer(frame, false) else Modifier
+                PageBody(page, base.fillMaxSize().background(paper))
+                if (active) {
+                    PageBody(next, rippleLayer(frame, true).fillMaxSize().background(paper))
+                }
+            }
+            return@HorizontalPager
+        }
+
+        PageBody(
+            page,
+            Modifier
                 .fillMaxSize()
                 .zIndex(transform.zIndex)
                 .graphicsLayer {
@@ -1176,39 +1282,7 @@ private fun ReaderPagedContent(
                         }
                     }
                 }
-                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-            verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
-        ) {
-            if (page.title != null) {
-                Text(
-                    text = page.title,
-                    color = foreground,
-                        fontSize = 34.sp,
-                        lineHeight = 44.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = fontFamily
-                    )
-                }
-            if (page.imageUri != null) {
-                ReaderChapterImage(
-                    imageUri = page.imageUri,
-                    title = page.title ?: "",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            page.paragraphs.forEach { paragraph ->
-                Text(
-                    text = paragraph,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = foreground,
-                    fontSize = (19 * settings.fontScale).sp,
-                    lineHeight = (35 * settings.fontScale * settings.lineHeight).sp,
-                    fontFamily = fontFamily,
-                    letterSpacing = 0.sp,
-                    style = readerBodyStyle(settings, state.book?.format == BookFormat.TXT)
-                )
-            }
-        }
+        )
     }
 }
 
@@ -2156,7 +2230,12 @@ private fun ReadingSettingsPage(
                 }
                 item { SegmentedSetting("段距", listOf("无", "小", "大"), settings.paragraphSpacing.ordinal) { viewModel.setParagraphSpacing(ParagraphSpacing.entries[it]) } }
                 item { IconSegmentedSetting(settings.textAlignment, viewModel::setTextAlignment) }
-                item { SegmentedSetting("翻页方式", listOf("仿真", "滑动", "覆盖", "平移", "上下"), settings.pageTurnMode.ordinal) { viewModel.setPageTurnMode(PageTurnMode.entries[it]) } }
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Text("翻页方式", fontWeight = FontWeight.Bold)
+                        PageTurnSelector(settings.pageTurnMode, viewModel::setPageTurnMode)
+                    }
+                }
                 item { SegmentedSetting("目录样式", listOf("经典", "分卷"), settings.contentsStyle.ordinal) { viewModel.setContentsStyle(ReaderContentsStyle.entries[it]) } }
                 item {
                     SwitchSetting(

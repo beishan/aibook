@@ -21,14 +21,30 @@ import com.aibook.android.core.model.ReaderImportedFont
 import com.aibook.android.core.model.ReaderOrientationMode
 import com.aibook.android.core.model.ReaderTheme
 import com.aibook.android.core.model.TextAlignment
+import com.aibook.android.core.data.repository.ServerRepository
+import com.aibook.android.core.network.api.CloudViewPreference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.readerSettingsStore: DataStore<Preferences> by preferencesDataStore(name = "reader_settings")
 
-class ReaderSettingsStore(private val dataStore: DataStore<Preferences>) {
+class ReaderSettingsStore(
+    private val dataStore: DataStore<Preferences>,
+    private val server: ServerRepository? = null
+) {
 
-    constructor(context: Context) : this(context.readerSettingsStore)
+    constructor(context: Context, server: ServerRepository? = null) :
+        this(context.readerSettingsStore, server)
 
     private object Keys {
         val FONT_SCALE = floatPreferencesKey("font_scale")
@@ -104,9 +120,55 @@ class ReaderSettingsStore(private val dataStore: DataStore<Preferences>) {
         runCatching { TextAlignment.valueOf(name) }.getOrDefault(TextAlignment.LEFT)
     }
 
-    val pageTurnMode: Flow<PageTurnMode> = dataStore.data.map {
-        val name = it[Keys.PAGE_TURN_MODE] ?: PageTurnMode.SIMULATION.name
-        runCatching { PageTurnMode.valueOf(name) }.getOrDefault(PageTurnMode.SIMULATION)
+    private val turnSync = Mutex()
+    private val account = server?.let { repository ->
+        combine(repository.isLoggedIn, repository.serverUrl, repository.username) { loggedIn, _, name ->
+            if (loggedIn && !name.isNullOrBlank()) repository.structuredCacheNamespace() else null
+        }.distinctUntilChanged()
+    } ?: flowOf(null)
+
+    private fun modeKey(id: String?) =
+        if (id == null) Keys.PAGE_TURN_MODE else stringPreferencesKey("page_turn_mode_$id")
+
+    private fun pendingKey(id: String) = booleanPreferencesKey("page_turn_pending_$id")
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val pageTurnMode: Flow<PageTurnMode> = account.flatMapLatest { id ->
+        channelFlow {
+            if (id != null) launch { syncPageTurnMode(id) }
+            dataStore.data.collect { prefs ->
+                val name = prefs[modeKey(id)] ?: prefs[Keys.PAGE_TURN_MODE]
+                send(PageTurnMode.entries.firstOrNull { it.name == name } ?: PageTurnMode.SIMULATION)
+            }
+        }
+    }.distinctUntilChanged()
+
+    // A pending offline edit takes precedence over an older server value on reopen.
+    private suspend fun syncPageTurnMode(id: String) = turnSync.withLock {
+        val repository = server ?: return@withLock
+        try {
+            if (account.first() != id) return@withLock
+            val api = repository.personalLibraries()
+            val local = dataStore.data.first()
+            val key = modeKey(id)
+            val pending = pendingKey(id)
+            val mode = if (local[pending] == true) {
+                api.saveCloudView(CloudViewPreference(androidPageTurnMode = local[key]))
+            } else {
+                api.cloudView()
+            }.androidPageTurnMode ?: return@withLock
+            if (PageTurnMode.entries.none { it.name == mode }) return@withLock
+            dataStore.edit {
+                if (it[key] == local[key] && it[pending] == local[pending]) {
+                    it[key] = mode
+                    it.remove(pending)
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // Offline or older server. Keep the cached mode and retry on the next collection.
+        }
     }
 
     val autoBrightness: Flow<Boolean> =
@@ -202,7 +264,12 @@ class ReaderSettingsStore(private val dataStore: DataStore<Preferences>) {
     }
 
     suspend fun setPageTurnMode(mode: PageTurnMode) {
-        dataStore.edit { it[Keys.PAGE_TURN_MODE] = mode.name }
+        val id = account.first()
+        dataStore.edit {
+            it[modeKey(id)] = mode.name
+            if (id != null) it[pendingKey(id)] = true
+        }
+        if (id != null) syncPageTurnMode(id)
     }
 
     suspend fun setAutoBrightness(enabled: Boolean) {

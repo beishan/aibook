@@ -18,6 +18,7 @@ public class UserPreferencesDTO {
     private String naturalThemeColor;
     private String macos26ThemeColor;
     private Map<String, ThemeBackgroundDTO> themeBackgrounds;
+    private String androidPageTurnMode;
     private String androidCloudViewMode;
     private String libraryViewMode;
     private Integer libraryPageSize;
@@ -117,6 +118,14 @@ public class UserPreferencesDTO {
 
     public void setThemeBackgrounds(Map<String, ThemeBackgroundDTO> themeBackgrounds) {
         this.themeBackgrounds = themeBackgrounds;
+    }
+
+    public String getAndroidPageTurnMode() {
+        return androidPageTurnMode;
+    }
+
+    public void setAndroidPageTurnMode(String mode) {
+        androidPageTurnMode = mode;
     }
 
     public String getAndroidCloudViewMode() {
@@ -439,6 +448,11 @@ public class UserPreferencesDTO {
 
         public UserPreferencesDTOBuilder theme(String theme) {
             value.setTheme(theme);
+            return this;
+        }
+
+        public UserPreferencesDTOBuilder androidPageTurnMode(String mode) {
+            value.setAndroidPageTurnMode(mode);
             return this;
         }
 

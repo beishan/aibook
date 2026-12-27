@@ -464,6 +464,22 @@ class UserServiceTest {
     }
 
     @Test
+    void savesAndroidRippleIndependentlyOfCloudLayout() {
+        UserRepository repository = mock(UserRepository.class);
+        User reader = User.builder().username("reader").build();
+        when(repository.findByUsername("reader")).thenReturn(Optional.of(reader));
+        when(repository.save(reader)).thenReturn(reader);
+        UserService service = new UserService(repository);
+        service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidPageTurnMode("RIPPLE").build());
+        service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidCloudViewMode("list").build());
+        assertEquals("RIPPLE", service.getPreferences("reader").getAndroidPageTurnMode());
+        assertThrows(IllegalArgumentException.class, () -> service.updatePreferences("reader",
+                UserPreferencesDTO.builder().androidPageTurnMode("unknown").build()));
+    }
+
+    @Test
     void persistsTrialViewModeAndPreservesItOnUnrelatedPartialUpdate() {
         UserRepository repository = mock(UserRepository.class);
         User user = User.builder().username("reader").build();

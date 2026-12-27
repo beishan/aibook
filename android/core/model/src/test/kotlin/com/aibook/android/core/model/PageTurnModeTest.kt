@@ -11,6 +11,7 @@ class PageTurnModeTest {
         assertTrue(PageTurnMode.SLIDE.usesPagedReading())
         assertTrue(PageTurnMode.COVER.usesPagedReading())
         assertTrue(PageTurnMode.PAN.usesPagedReading())
+        assertTrue(PageTurnMode.RIPPLE.usesPagedReading())
     }
 
     @Test

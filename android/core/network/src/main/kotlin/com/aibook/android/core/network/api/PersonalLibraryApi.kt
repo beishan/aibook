@@ -58,7 +58,10 @@ data class BookTag(val id: Long, val name: String)
 data class ShelfPinChange(val keys: List<String>, val pinned: Boolean)
 
 @Serializable
-data class CloudViewPreference(val androidCloudViewMode: String? = null)
+data class CloudViewPreference(
+    val androidCloudViewMode: String? = null,
+    val androidPageTurnMode: String? = null
+)
 
 interface PersonalLibraryApi {
     @GET("api/user/preferences")

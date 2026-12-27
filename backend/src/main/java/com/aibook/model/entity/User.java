@@ -203,6 +203,14 @@ public class User implements UserDetails {
         preference().setThemeBackgroundSettings(value);
     }
 
+    public String getAndroidPageTurnMode() {
+        return preference().getAndroidPageTurnMode();
+    }
+
+    public void setAndroidPageTurnMode(String value) {
+        preference().setAndroidPageTurnMode(value);
+    }
+
     public String getAndroidCloudViewMode() {
         return preference().getAndroidCloudViewMode();
     }

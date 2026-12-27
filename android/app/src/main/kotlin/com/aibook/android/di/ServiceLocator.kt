@@ -29,7 +29,7 @@ class ServiceLocator(private val context: Context) {
     private val database: AiBookDatabase by lazy { AiBookDatabase.get(context) }
     private val secretCipher by lazy { AndroidKeystoreSecretCipher() }
 
-    val readerSettingsStore: ReaderSettingsStore by lazy { ReaderSettingsStore(context) }
+    val readerSettingsStore: ReaderSettingsStore by lazy { ReaderSettingsStore(context, serverRepository) }
     val backgroundTaskStore: BackgroundTaskStore by lazy { BackgroundTaskStore(context) }
 
     val serverConfigStore: ServerConfigStore by lazy { ServerConfigStore(context, secretCipher) }
