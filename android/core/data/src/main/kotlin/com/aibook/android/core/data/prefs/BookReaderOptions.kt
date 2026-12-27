@@ -1,6 +1,7 @@
 package com.aibook.android.core.data.prefs
 
 import com.aibook.android.core.model.ReaderLayout
+import com.aibook.android.core.model.ReadingBackdrop
 import com.aibook.android.core.model.ContentsSummary
 import com.aibook.android.core.model.PageTurnMode
 import com.aibook.android.core.model.ParagraphSpacing
@@ -42,7 +43,11 @@ internal object BookReaderOptions {
         "indentTxtParagraphs" to settings.indentTxtParagraphs.toString(),
         "contentsStyle" to settings.contentsStyle.name,
         "showContentsProgress" to settings.showContentsProgress.toString()
-    ) + layoutOptions(settings.layout)
+    ) + layoutOptions(settings.layout) + if (settings.backdrop == ReadingBackdrop()) {
+        emptyMap()
+    } else {
+        mapOf("backdrop" to ThemeCodec.pack(settings.backdrop))
+    }
 
     fun decode(values: Map<String, String>, fonts: List<ReaderImportedFont>): ReaderSettings? = with(values) {
         if (isEmpty()) return null
@@ -55,6 +60,7 @@ internal object BookReaderOptions {
             this[key]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(min, max)
 
         ReaderSettings(
+            backdrop = ThemeCodec.unpack(this["backdrop"]),
             layout = ReaderLayout(
                 tracking = this["tracking"]?.toIntOrNull()?.coerceIn(0, 2) ?: 0,
                 horizontal = this["horizontalMargin"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,

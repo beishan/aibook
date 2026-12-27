@@ -27,6 +27,26 @@ class ReaderSettingsStoreTest {
     }
 
     @Test
+    fun readerThemesReopenDeleteAndKeepBookSeparate() = runTest {
+        val data = memoryPreferences()
+        val store = ReaderSettingsStore(data)
+        val scene = com.aibook.android.core.model.ReadingScene.MOON
+        val book = ReaderSettings(theme = scene.theme, backdrop = scene.backdrop())
+        store.saveBookSettings("cloud-99", book)
+        store.setAppearance(scene.theme, scene.backdrop())
+        val item = SavedReaderTheme("a".repeat(32), "月夜", book, false, false)
+        store.editTheme(item.id, item)
+        val reopened = ReaderSettingsStore(data)
+        assertEquals(scene.theme to scene.backdrop(), reopened.appearance.first())
+        assertEquals(item, reopened.savedThemes.first().single())
+        reopened.editTheme(item.id, null)
+        assertEquals(emptyList(), reopened.savedThemes.first())
+        reopened.setTheme(com.aibook.android.core.model.ReaderTheme.LIGHT)
+        assertEquals(null, reopened.appearance.first().second.scene)
+        assertEquals(book, reopened.bookSettings("cloud-99").first())
+    }
+
+    @Test
     fun layoutDefaultsAndBookOverridesRemainSeparateAfterReopening() = runTest {
         val data = memoryPreferences()
         val store = ReaderSettingsStore(data)

@@ -137,7 +137,8 @@ data class ReaderSettings(
     val indentTxtParagraphs: Boolean = false,
     val contentsStyle: ReaderContentsStyle = ReaderContentsStyle.CLASSIC,
     val showContentsProgress: Boolean = true,
-    val layout: ReaderLayout = ReaderLayout()
+    val layout: ReaderLayout = ReaderLayout(),
+    val backdrop: ReadingBackdrop = ReadingBackdrop()
 )
 
 enum class ReaderFontType {

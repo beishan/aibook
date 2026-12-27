@@ -1,6 +1,11 @@
 package com.aibook.android.feature.reader
 
 import android.app.Application
+import android.content.Intent
+import com.aibook.android.core.data.prefs.InkSetting
+import com.aibook.android.core.data.prefs.SavedReaderTheme
+import com.aibook.android.core.model.ReadingBackdrop
+import kotlinx.coroutines.flow.first
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
@@ -87,6 +92,7 @@ data class ReaderUiState(
     val notice: String? = null,
     val remoteProgress: ReadingProgress? = null,
     val settings: ReaderSettings = ReaderSettings(),
+    val themes: List<SavedReaderTheme> = emptyList(),
     val importedFonts: List<ReaderImportedFont> = emptyList(),
     val isBookSpecific: Boolean = false,
     val bookmarks: List<ReaderBookmark> = emptyList(),
@@ -224,7 +230,12 @@ class ReaderViewModel(
         observeDefault(readerSettingsStore.customFontPath) { copy(customFontPath = it) }
         viewModelScope.launch { readerSettingsStore.importedFonts.collect { v -> _state.update { it.copy(importedFonts = v) } } }
         observeDefault(readerSettingsStore.lineHeight) { copy(lineHeight = it) }
-        observeDefault(readerSettingsStore.theme) { copy(theme = it) }
+        observeDefault(readerSettingsStore.appearance) { copy(theme = it.first, backdrop = it.second) }
+        viewModelScope.launch {
+            readerSettingsStore.savedThemes.collect { themes ->
+                _state.update { it.copy(themes = themes) }
+            }
+        }
         observeDefault(readerSettingsStore.paragraphSpacing) { copy(paragraphSpacing = it) }
         observeDefault(readerSettingsStore.textAlignment) { copy(textAlignment = it) }
         observeDefault(readerSettingsStore.pageTurnMode) { copy(pageTurnMode = it) }
@@ -1129,12 +1140,85 @@ class ReaderViewModel(
     }
 
 
-    fun setTheme(theme: ReaderTheme) {
-        changeSettings({ copy(theme = theme) }) {
-            readerSettingsStore.setTheme(theme)
+    private var appearanceSync: Job? = null
+
+    fun setTheme(theme: ReaderTheme) = setAppearance(theme, ReadingBackdrop())
+
+    fun setAppearance(theme: ReaderTheme, backdrop: ReadingBackdrop) {
+        changeSettings({ copy(theme = theme, backdrop = backdrop) }) {
+            readerSettingsStore.setAppearance(theme, backdrop)
+            appearanceSync?.cancel()
+            appearanceSync = viewModelScope.launch {
+                delay(350)
+                readerSettingsStore.syncAppearance()
+            }
         }
     }
 
+    fun setBackdrop(value: ReadingBackdrop) = setAppearance(_state.value.settings.theme, value)
+
+    fun photoUri(token: String) = readerSettingsStore.localPhoto(token)
+
+    fun choosePhoto(uri: Uri) {
+        viewModelScope.launch {
+            val token = UUID.randomUUID().toString().replace("-", "")
+            try {
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                readerSettingsStore.registerPhoto(token, uri.toString())
+                setBackdrop(_state.value.settings.backdrop.copy(scene = null, photoId = token, opacity = 44))
+            } catch (_: SecurityException) {
+                _state.update { it.copy(notice = "无法保留图片读取权限，请重新选择本地图片") }
+            }
+        }
+    }
+
+    fun saveTheme(name: String, includeType: Boolean, includeTurn: Boolean) {
+        val settings = _state.value.settings
+        viewModelScope.launch {
+            val prefs = readerSettingsStore.pageEffectPreferences
+            val effects = if (!includeTurn) emptyList() else when (settings.pageTurnMode) {
+                PageTurnMode.RIPPLE -> prefs.options.first().let { listOf(it.count, it.speedPercent) }
+                PageTurnMode.MIST -> prefs.mistOptions.first().let {
+                    listOf(it.density, it.speedPercent, it.layers, it.drift)
+                }
+                PageTurnMode.INK -> prefs.inkOptions.first().let { ink -> InkSetting.entries.map { ink[it] } }
+                else -> emptyList()
+            }
+            val id = UUID.randomUUID().toString().replace("-", "")
+            val theme = SavedReaderTheme(id, name.trim(), settings, includeType, includeTurn, effects)
+            readerSettingsStore.editTheme(id, theme)
+        }
+    }
+
+    fun deleteTheme(theme: SavedReaderTheme) {
+        viewModelScope.launch { readerSettingsStore.editTheme(theme.id, null) }
+    }
+
+    fun applyTheme(theme: SavedReaderTheme) {
+        val current = _state.value
+        val merged = theme.applyTo(current.settings)
+        if (current.isBookSpecific) {
+            saveOptions(merged)
+        } else {
+            setAppearance(merged.theme, merged.backdrop)
+            if (theme.includeType) viewModelScope.launch { readerSettingsStore.applyTypography(merged) }
+            if (theme.includeTurn) setPageTurnMode(merged.pageTurnMode)
+        }
+        val values = theme.effects
+        if (theme.includeTurn && values.isNotEmpty()) viewModelScope.launch {
+            val prefs = readerSettingsStore.pageEffectPreferences
+            when (merged.pageTurnMode) {
+                PageTurnMode.RIPPLE -> prefs.update(count = values[0], speedPercent = values[1])
+                PageTurnMode.MIST -> prefs.update(
+                    mistDensity = values[0], mistSpeed = values[1], mistLayers = values[2], mistDrift = values[3]
+                )
+                PageTurnMode.INK -> prefs.applyInk(values)
+                else -> Unit
+            }
+        }
+    }
 
     fun setParagraphSpacing(spacing: ParagraphSpacing) {
         changeSettings({ copy(paragraphSpacing = spacing) }) {

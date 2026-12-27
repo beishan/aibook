@@ -116,6 +116,21 @@ class PageEffectPreferences internal constructor(
         InkOptions(ink.mapValues { (field, keys) -> prefs[keys.first] ?: field.initial })
     }
 
+    suspend fun applyInk(values: List<Int>) {
+        val fields = InkSetting.entries
+        require(values.size == fields.size && fields.all { values[it.ordinal] in it.range })
+        val id = account.first()
+        val keys = Keys(id)
+        data.edit { prefs ->
+            fields.forEach { field ->
+                val (key, pending) = keys.ink.getValue(field)
+                prefs[key] = values[field.ordinal]
+                if (id != null) prefs[pending] = true
+            }
+        }
+        if (id != null) sync(id, keys)
+    }
+
     suspend fun updateInk(field: InkSetting, value: Int) {
         require(value in field.range)
         val id = account.first()

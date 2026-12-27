@@ -43,6 +43,26 @@ class ReaderBookPreferenceControllerTest {
     }
 
     @Test
+    void themeUpdatesMergeByIdAndOnlyRemoveRequestedEntries() {
+        User alice = User.builder().id(1L).username("alice").build();
+        when(users.findByUsername("alice")).thenReturn(alice);
+        var row = new ReaderBookPreference(alice, "themes");
+        var first = "a".repeat(32);
+        var second = "b".repeat(32);
+        row.replaceOptions(Map.of(first, "rain"));
+        when(repository.findByUserAndBookKey(alice, "themes")).thenReturn(Optional.of(row));
+        assertEquals(Map.of(first, "rain", second, "moon"),
+                controller.save(auth, "themes", Map.of(second, "moon")));
+        assertEquals(Map.of(second, "moon"), controller.save(auth, "themes", Map.of(first, "")));
+        assertEquals(Map.of(), controller.save(auth, "themes", Map.of(second, "")));
+        verify(repository).delete(row);
+        assertThrows(ResponseStatusException.class,
+                () -> controller.save(auth, "themes", Map.of(first, "x".repeat(2049))));
+        assertThrows(ResponseStatusException.class,
+                () -> controller.save(auth, "themes", Map.of("bad", "x")));
+    }
+
+    @Test
     void rejectsInvalidKeysAndOversizedValues() {
         assertThrows(ResponseStatusException.class,
                 () -> controller.save(auth, "invalid", Map.of()));

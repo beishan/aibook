@@ -1,6 +1,7 @@
 package com.aibook.android.core.data.prefs
 
 import android.content.Context
+import com.aibook.android.core.model.ReadingBackdrop
 import com.aibook.android.core.model.ReaderLayout
 import com.aibook.android.core.model.ReaderSettings
 import androidx.datastore.core.DataStore
@@ -107,10 +108,14 @@ class ReaderSettingsStore(
     val lineHeight: Flow<Float> =
         dataStore.data.map { it[Keys.LINE_HEIGHT] ?: 1.45f }
 
-    val theme: Flow<ReaderTheme> = dataStore.data.map {
-        val name = it[Keys.THEME] ?: ReaderTheme.PAPER.name
-        runCatching { ReaderTheme.valueOf(name) }.getOrDefault(ReaderTheme.PAPER)
-    }
+    private val paperKey = "local-readerPaper"
+    val appearance: Flow<Pair<ReaderTheme, ReadingBackdrop>>
+        get() = combine(bookSettings(paperKey), dataStore.data) { current, prefs ->
+            val legacy = ReaderTheme.entries.firstOrNull { it.name == prefs[Keys.THEME] } ?: ReaderTheme.PAPER
+            (current?.theme ?: legacy) to (current?.backdrop ?: ReadingBackdrop())
+        }.distinctUntilChanged()
+
+    val theme: Flow<ReaderTheme> get() = appearance.map { it.first }.distinctUntilChanged()
 
     val paragraphSpacing: Flow<ParagraphSpacing> = dataStore.data.map {
         val name = it[Keys.PARAGRAPH_SPACING] ?: ParagraphSpacing.SMALL.name
@@ -123,6 +128,52 @@ class ReaderSettingsStore(
     }
 
     private val bookSync = Mutex()
+    private val libraryKey = "themes"
+    private fun changesKey(id: String) = stringSetPreferencesKey("reader_theme_changes_$id")
+    private fun photoKey(id: String?, token: String) = stringPreferencesKey("reader_image_${id ?: "guest"}_$token")
+
+    suspend fun registerPhoto(token: String, uri: String) {
+        val key = photoKey(account.first(), token)
+        dataStore.edit { it[key] = uri }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun localPhoto(token: String): Flow<String?> = account.flatMapLatest { id ->
+        dataStore.data.map { it[photoKey(id, token)] }
+    }.distinctUntilChanged()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val savedThemes: Flow<List<SavedReaderTheme>> get() = account.flatMapLatest { id ->
+        channelFlow {
+            if (id != null) launch { syncBook(id, libraryKey) }
+            val library = dataStore.data.map { it[bookKey(id, libraryKey)].orEmpty() }.distinctUntilChanged()
+            combine(library, importedFonts.distinctUntilChanged()) { entries, fonts ->
+                entries.mapNotNull {
+                    ThemeCodec.decode(it.substringBefore('='), it.substringAfter('='), fonts)
+                }.sortedBy { it.name }
+            }.collect { send(it) }
+        }
+    }
+
+    suspend fun editTheme(token: String, theme: SavedReaderTheme?) {
+        val id = account.first()
+        val cache = bookKey(id, libraryKey)
+        val encoded = theme?.let(ThemeCodec::encode)
+        dataStore.edit { prefs ->
+            val entries = prefs[cache].orEmpty().filterNot { it.substringBefore('=') == token }.toMutableSet()
+            if (encoded != null) entries.add("$token=$encoded")
+            prefs[cache] = entries
+            if (id != null) {
+                val changes = changesKey(id)
+                val dirty = prefs[changes].orEmpty().toMutableSet()
+                // Unsynced creates followed by a delete still require a tombstone if a PUT is in flight.
+                dirty.add(token)
+                prefs[changes] = dirty
+                prefs[dirtyKey(id, libraryKey)] = true
+            }
+        }
+        if (id != null) syncBook(id, libraryKey)
+    }
 
     private fun bookKey(id: String?, key: String) = stringSetPreferencesKey("reader_${id ?: "guest"}_$key")
     private fun dirtyKey(id: String, key: String) = booleanPreferencesKey("dirty_${id}_$key")
@@ -175,14 +226,21 @@ class ReaderSettingsStore(
         try {
             val api = repository.personalLibraries()
             val options = if (snapshot[pending] == true) {
-                api.saveReaderOptions(key, snapshot[cache].orEmpty().associate {
+                val local = snapshot[cache].orEmpty().associate {
                     it.substringBefore('=') to it.substringAfter('=')
-                })
+                }
+                val patch = if (key == libraryKey) {
+                    snapshot[changesKey(id)].orEmpty().associateWith { local[it].orEmpty() }
+                } else local
+                api.saveReaderOptions(key, patch)
             } else {
                 api.readerOptions(key)
             }
             dataStore.edit { prefs ->
-                if (prefs[cache] == snapshot[cache] && prefs[pending] == snapshot[pending]) {
+                if (prefs[cache] == snapshot[cache] && prefs[pending] == snapshot[pending] &&
+                    (key != libraryKey || prefs[changesKey(id)] == snapshot[changesKey(id)])
+                ) {
+                    if (key == libraryKey) prefs.remove(changesKey(id))
                     prefs[cache] = options.map { it.key + "=" + it.value }.toSet()
                     prefs.remove(pending)
                 }
@@ -329,7 +387,34 @@ class ReaderSettingsStore(
     }
 
     suspend fun setTheme(theme: ReaderTheme) {
-        dataStore.edit { it[Keys.THEME] = theme.name }
+        setAppearance(theme, ReadingBackdrop())
+        syncAppearance()
+    }
+
+    suspend fun setAppearance(theme: ReaderTheme, backdrop: ReadingBackdrop) {
+        saveOptions(paperKey, mapOf("theme" to theme.name, "backdrop" to ThemeCodec.pack(backdrop)))
+    }
+
+    suspend fun syncAppearance() {
+        syncBookSettings(paperKey)
+    }
+
+    suspend fun applyTypography(settings: ReaderSettings) {
+        dataStore.edit { prefs ->
+            prefs[Keys.FONT_SCALE] = settings.fontScale
+            prefs[Keys.FONT_TYPE] = settings.fontType.name
+            if (settings.customFontName != null && settings.customFontPath != null) {
+                prefs[Keys.CUSTOM_FONT_NAME] = requireNotNull(settings.customFontName)
+                prefs[Keys.CUSTOM_FONT_PATH] = requireNotNull(settings.customFontPath)
+            }
+            prefs[Keys.LINE_HEIGHT] = settings.lineHeight
+            prefs[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacing.name
+            prefs[Keys.TEXT_ALIGNMENT] = settings.textAlignment.name
+            prefs[Keys.COMPRESS_TXT_BLANK_LINES] = settings.compressTxtBlankLines
+            prefs[Keys.MERGE_TXT_SHORT_LINES] = settings.mergeTxtShortLines
+            prefs[Keys.INDENT_TXT_PARAGRAPHS] = settings.indentTxtParagraphs
+        }
+        setLayout(settings.layout)
     }
 
     suspend fun setParagraphSpacing(spacing: ParagraphSpacing) {

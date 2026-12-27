@@ -51,6 +51,8 @@ private enum class Panel(val parent: Panel? = null) {
 internal class ReaderMenuHistory {
     var paper = ReaderTheme.PAPER
     var night = ReaderTheme.DARK
+    var lightBackdrop: ReadingBackdrop? = null
+    var darkBackdrop: ReadingBackdrop? = null
     val recent = mutableStateListOf<String>()
 }
 
@@ -61,8 +63,16 @@ private val ReaderSettings.fontKey get() = customFontPath?.takeIf { fontType == 
 internal fun rememberMenuHistory(state: ReaderUiState): ReaderMenuHistory {
     val history = remember(state.book?.id, state.remoteBookId, state.isBookSpecific) { ReaderMenuHistory() }
     val settings = state.settings
-    LaunchedEffect(history, settings.theme, settings.fontKey) {
-        if (settings.theme.dark) history.night = settings.theme else history.paper = settings.theme
+    LaunchedEffect(history, settings.theme, settings.backdrop) {
+        if (settings.theme.dark) {
+            history.night = settings.theme
+            history.darkBackdrop = settings.backdrop
+        } else {
+            history.paper = settings.theme
+            history.lightBackdrop = settings.backdrop
+        }
+    }
+    LaunchedEffect(history, settings.fontKey) {
         history.recent.remove(settings.fontKey)
         history.recent.add(0, settings.fontKey)
         if (history.recent.size > 8) history.recent.removeAt(8)
@@ -82,7 +92,7 @@ internal fun ReaderMenu(
     onLock: () -> Unit
 ) {
     val settings = state.settings
-    val palette = readerColors(settings.theme)
+    val palette = readingPaper(settings.copy(backdrop = settings.backdrop.copy(paper = null, ink = null)))
     val dark = settings.theme.dark
     var panel by rememberSaveable { mutableStateOf(Panel.TYPE) }
     var shelf by rememberSaveable { mutableIntStateOf(0) }
@@ -183,7 +193,11 @@ internal fun ReaderMenu(
                                 }
                                 when (panel) {
                                     Panel.TYPE -> QuickType(state, viewModel, history) { panel = it }
-                                    Panel.THEME -> PaperSettings(settings, viewModel)
+                                    Panel.THEME -> ThemeStudio(
+                                        state, viewModel,
+                                        onType = { panel = Panel.TYPE },
+                                        onTurn = { panel = Panel.SETTINGS }
+                                    )
                                     Panel.SETTINGS -> Operations(state, viewModel, {
                                         onDismiss()
                                         onStart()
@@ -218,7 +232,11 @@ internal fun ReaderMenu(
                     Action("排版", Icons.Default.TextFields, active == Panel.TYPE) { panel = Panel.TYPE }
                     Action("主题", Icons.Default.Palette, active == Panel.THEME) { panel = Panel.THEME }
                     Action(if (dark) "亮色" else "暗色", if (dark) Icons.Default.LightMode else Icons.Default.DarkMode) {
-                        viewModel.setTheme(if (dark) history.paper else history.night)
+                        val previous = if (dark) history.lightBackdrop else history.darkBackdrop
+                        viewModel.setAppearance(
+                            if (dark) history.paper else history.night,
+                            previous ?: settings.backdrop.copy(paper = null, ink = null)
+                        )
                     }
                     Action("更多设置", Icons.Default.Tune, active == Panel.SETTINGS) { panel = Panel.SETTINGS }
                 }
@@ -245,7 +263,7 @@ private fun RowScope.Action(label: String, icon: ImageVector, active: Boolean = 
 }
 
 @Composable
-private fun Line(label: String, value: String = "", click: (() -> Unit)? = null) {
+internal fun Line(label: String, value: String = "", click: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 42.dp).then(if (click != null) Modifier.clickable(onClick = click) else Modifier),
         verticalAlignment = Alignment.CenterVertically
@@ -257,7 +275,7 @@ private fun Line(label: String, value: String = "", click: (() -> Unit)? = null)
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 46.dp)
             .toggleable(checked, role = Role.Switch, onValueChange = change),
@@ -277,7 +295,7 @@ private fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Choices(label: String, options: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun Choices(label: String, options: List<String>, selected: Int, select: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(if (label.length <= 2) 48.dp else 78.dp), fontSize = 14.sp)
         Box(Modifier.weight(1f)) { EffectSegments(options, selected, select) }
@@ -446,7 +464,7 @@ private fun CatalogSettings(s: ReaderSettings, vm: ReaderViewModel) {
 }
 
 @Composable
-private fun PaperSettings(s: ReaderSettings, vm: ReaderViewModel) {
+internal fun PaperSettings(s: ReaderSettings, vm: ReaderViewModel) {
     val papers = linkedMapOf(
         ReaderTheme.PAPER to "米纸", ReaderTheme.LIGHT to "纯白", ReaderTheme.GREEN to "青绿",
         ReaderTheme.GRAY to "深灰", ReaderTheme.DARK to "夜间"
@@ -454,7 +472,7 @@ private fun PaperSettings(s: ReaderSettings, vm: ReaderViewModel) {
     Line("阅读背景", papers.getValue(s.theme))
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceAround) {
         papers.forEach { (theme, name) ->
-            val active = s.theme == theme
+            val active = s.theme == theme && s.backdrop.scene == null && s.backdrop.photoId == null
             val palette = readerColors(theme)
             val outline = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
             Column(
@@ -471,25 +489,10 @@ private fun PaperSettings(s: ReaderSettings, vm: ReaderViewModel) {
             }
         }
     }
-    HorizontalDivider()
-    Line("阅读亮度", if (s.autoBrightness) "跟随系统" else "${(s.brightness * 100).roundToInt()}%")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.LightMode, null, Modifier.size(16.dp))
-        ReadingSlider(
-            value = s.brightness,
-            onValueChange = vm::setBrightness,
-            enabled = !s.autoBrightness,
-            valueRange = 0.1f..1f,
-            modifier = Modifier.weight(1f).semantics { contentDescription = "阅读亮度" }
-        )
-        Icon(Icons.Default.LightMode, null)
-    }
-    Toggle("跟随系统亮度", s.autoBrightness, vm::setAutoBrightness)
 }
 
-
 private val modes = listOf("仿真", "滑动", "覆盖", "平移", "上下", "涟漪", "云雾", "水墨")
-private fun effectName(mode: PageTurnMode) = modes[mode.ordinal]
+internal fun effectName(mode: PageTurnMode) = modes[mode.ordinal]
 
 @Composable
 private fun TurnGrid(mode: PageTurnMode, select: (PageTurnMode) -> Unit) {

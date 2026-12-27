@@ -301,10 +301,14 @@ private fun ReaderMainPage(
     onUnlockTouch: () -> Unit,
     onAutoPlayingChange: (Boolean) -> Unit
 ) {
-    val colors = readerColors(settings.theme)
+    val colors = readingPaper(settings)
     val view = LocalView.current
     val window = (view.context as? Activity)?.window
     val lightStatusBar = colors.background.luminance() > 0.18f
+    val chrome = if (settings.backdrop.ink == null && settings.backdrop.paper == null) colors else {
+        readerColors(if (lightStatusBar) ReaderTheme.PAPER else ReaderTheme.DARK)
+            .copy(background = colors.background)
+    }
     DisposableEffect(window, view, lightStatusBar) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val previous = controller?.isAppearanceLightStatusBars
@@ -439,6 +443,7 @@ private fun ReaderMainPage(
                     textAlign = TextAlign.Center
                 )
                 state.hasReadableContent -> ReaderTextContent(
+                    pagePaper = { PagePaper(settings, viewModel) },
                     layouts = layouts,
                     state = state,
                     settings = settings,
@@ -470,6 +475,9 @@ private fun ReaderMainPage(
                     color = colors.muted
                 )
             }
+        }
+        if (state.hasReadableContent) {
+            ReaderWeather(settings, Modifier.fillMaxSize().statusBarsPadding().padding(end = menuWidth))
         }
         highlightDraft?.let { draft ->
             var note by remember(draft) { mutableStateOf("") }
@@ -506,7 +514,7 @@ private fun ReaderMainPage(
                     versionLabel = versionLabel,
                     onChooseVersion = if (state.isLoading) null else onChooseVersion,
                     chapterTitle = state.currentChapterTitle,
-                    colors = colors,
+                    colors = chrome,
                     isBookmarked = state.isCurrentPositionBookmarked,
                     isFavorite = state.remoteFavorite ?: state.book?.favorite ?: false,
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -524,7 +532,7 @@ private fun ReaderMainPage(
                         searching = searching,
                         matchCount = searchMatches.size,
                         matchIndex = searchMatchIndex,
-                        colors = colors,
+                        colors = chrome,
                         onQueryChange = {
                             searchQuery = it
                             searchMatchIndex = -1
@@ -569,12 +577,12 @@ private fun ReaderMainPage(
             ReaderAutoPlayOverlay(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 settings = settings,
-                colors = colors,
+                colors = chrome,
                 onPause = { onAutoPlayingChange(false) }
             )
         }
         if (touchLocked) {
-            ReaderTouchLockOverlay(colors = colors, onUnlock = onUnlockTouch)
+            ReaderTouchLockOverlay(colors = chrome, onUnlock = onUnlockTouch)
         }
     }
 }
@@ -758,6 +766,7 @@ private fun ReaderSearchBar(
 
 @Composable
 private fun ReaderTextContent(
+    pagePaper: @Composable () -> Unit,
     menuWidth: androidx.compose.ui.unit.Dp,
     layouts: MutableMap<String, TextLayoutResult>,
     state: ReaderUiState,
@@ -785,6 +794,7 @@ private fun ReaderTextContent(
 
     if (settings.pageTurnMode.usesPagedReading()) {
         ReaderPagedContent(
+            pagePaper = pagePaper,
             menuWidth = menuWidth,
             state = state,
             settings = settings,
@@ -801,6 +811,8 @@ private fun ReaderTextContent(
         )
         return
     }
+
+    pagePaper()
 
     // 监听滚动到底部，自动加载下一章
     val shouldLoadMore = remember(scrollState, loadedChapters) {
@@ -907,7 +919,7 @@ private fun ReaderTextContent(
     ) {
         chapterParagraphs.forEach { (chapter, paragraphs) ->
             item(key = "title_${chapter.index}") {
-                ChapterHeading(chapter.title, headingStyle(fontFamily), foreground, headingHeight(configuration))
+                ChapterHeading(chapter.title, headingStyle(fontFamily), foreground, headingHeight(configuration), settings.backdrop)
             }
             chapter.imageUri?.let { imageUri ->
                 item(key = "image_${chapter.index}") {
@@ -948,6 +960,7 @@ private fun ReaderTextContent(
 
 @Composable
 private fun ReaderPagedContent(
+    pagePaper: @Composable () -> Unit,
     menuWidth: androidx.compose.ui.unit.Dp,
     state: ReaderUiState,
     settings: ReaderSettings,
@@ -1231,15 +1244,15 @@ private fun ReaderPagedContent(
             val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
             val transform = PageTurnVisuals.transform(settings.pageTurnMode, pageOffset)
             @Composable
-            fun PageBody(page: ReaderPageContent, modifier: Modifier) {
+            fun PageText(page: ReaderPageContent) {
                 Column(
-                    modifier = modifier
+                    modifier = Modifier.fillMaxSize()
                         .padding(horizontal = horizontalPadding, vertical = verticalPadding)
                         .verticalScroll(rememberScrollState(), enabled = !touchLocked),
                     verticalArrangement = Arrangement.spacedBy(paragraphGap(settings.paragraphSpacing))
                 ) {
                     if (page.title != null) {
-                        ChapterHeading(page.title, titleStyle, foreground, headingMinimum)
+                        ChapterHeading(page.title, titleStyle, foreground, headingMinimum, settings.backdrop)
                     }
                     if (page.imageUri != null) {
                         ReaderChapterImage(
@@ -1279,13 +1292,21 @@ private fun ReaderPagedContent(
                 }
             }
 
+            @Composable
+            fun PageBody(page: ReaderPageContent, modifier: Modifier) {
+                Box(modifier) {
+                    pagePaper()
+                    PageText(page)
+                }
+            }
+
             if (layered) {
                 // Keep both pages in one stationary layer even when currentPage switches halfway.
                 val anchor = pagerState.settledPage
                 if (pageIndex != anchor) return@HorizontalPager
                 val turn = pageOffset.coerceIn(-1f, 1f)
                 val next = pages.getOrNull(anchor + if (turn < 0f) -1 else 1)
-                val paper = readerColors(settings.theme).background
+                val paper = readingPaper(settings).background
                 androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier.fillMaxSize().graphicsLayer { translationX = size.width * pageOffset }
                 ) effectBox@ {
